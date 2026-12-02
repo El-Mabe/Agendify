@@ -47,3 +47,9 @@ attendance-sync:
 
 follow-up:
   interval-months: 11
+
+panel:
+  jwt:
+    secret: test-secret-for-panel-jwt-0123456789abcdef
+    ttl: 12h
+    issuer: agendify

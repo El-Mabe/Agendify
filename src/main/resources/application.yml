@@ -81,3 +81,15 @@ attendance-sync:
 
 follow-up:
   interval-months: ${FOLLOW_UP_INTERVAL_MONTHS:11}
+
+panel:
+  jwt:
+    # Mínimo 32 caracteres. Obligatorio en producción (si falta, se usa una clave aleatoria por arranque).
+    secret: ${PANEL_JWT_SECRET:}
+    ttl: ${PANEL_JWT_TTL:12h}
+    issuer: agendify
+  bootstrap-admin:
+    # Crea el ADMIN inicial si no existe. No cambia la contraseña de un usuario existente.
+    username: ${PANEL_ADMIN_USERNAME:}
+    password: ${PANEL_ADMIN_PASSWORD:}
+    display-name: ${PANEL_ADMIN_DISPLAY_NAME:Administrador}

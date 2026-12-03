@@ -29,6 +29,8 @@ import org.springframework.test.web.servlet.ResultActions;
 class LabOrderControllerTest {
 
     private static final String BASE = "/api/v1/panel/orders";
+    private static final LocalDate TODAY = LocalDate.now(ZoneId.of("America/Bogota"));
+    private static final LocalDate SALE_DATE = TODAY.minusDays(4);
 
     @Autowired
     private MockMvc mockMvc;
@@ -51,13 +53,13 @@ class LabOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.received").value(2));
 
-        String body = mockMvc.perform(get(BASE).param("q", "perez").header("Authorization", bearer("lo-manager")))
+        String body = mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "perez").header("Authorization", bearer("lo-manager")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].orderNumber").value("T1-1"))
                 .andExpect(jsonPath("$[0].status").value("READY"))
                 .andExpect(jsonPath("$[0].profit").value(2000))
-                .andExpect(jsonPath("$[0].arrivalDate").value(LocalDate.now(ZoneId.of("America/Bogota")).toString()))
+                .andExpect(jsonPath("$[0].arrivalDate").value(TODAY.toString()))
                 .andExpect(jsonPath("$[0].deliveredAt").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$[0].id");
@@ -75,7 +77,7 @@ class LabOrderControllerTest {
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
 
-        mockMvc.perform(get(BASE).param("q", "T1-").param("status", "DELIVERED")
+        mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "T1-").param("status", "DELIVERED")
                         .header("Authorization", bearer("lo-manager")))
                 .andExpect(jsonPath("$", hasSize(1)));
     }
@@ -90,14 +92,14 @@ class LabOrderControllerTest {
                 .andExpect(jsonPath("$.details.index").value(1))
                 .andExpect(jsonPath("$.details.orderNumber").value("T2-1"));
 
-        mockMvc.perform(get(BASE).param("q", "T2-2").header("Authorization", bearer("lo-manager")))
+        mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "T2-2").header("Authorization", bearer("lo-manager")))
                 .andExpect(jsonPath("$", hasSize(0)));
     }
 
     @Test
     void patchRejectsOtherFields() throws Exception {
         arrivals(order("T3-1", "Ana")).andExpect(status().isOk());
-        String body = mockMvc.perform(get(BASE).param("q", "T3-1").header("Authorization", bearer("lo-manager")))
+        String body = mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "T3-1").header("Authorization", bearer("lo-manager")))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$[0].id");
 
@@ -113,13 +115,35 @@ class LabOrderControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
 
-        mockMvc.perform(get(BASE).header("Authorization", bearer("lo-receptionist")))
+        mockMvc.perform(get(BASE).param("from", TODAY.toString()).header("Authorization", bearer("lo-receptionist")))
                 .andExpect(status().isForbidden());
     }
 
     @Test
+    void filtersBySaleDateWhenRequested() throws Exception {
+        arrivals(order("T4-1", "Ana")).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE).param("from", SALE_DATE.toString()).param("dateType", "SALE")
+                        .param("q", "T4-1").header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].saleDate").value(SALE_DATE.toString()));
+
+        // El mismo día de venta buscado como fecha de llegada no trae la orden (llegó hoy).
+        mockMvc.perform(get(BASE).param("from", SALE_DATE.toString()).param("dateType", "ARRIVAL")
+                        .param("q", "T4-1").header("Authorization", bearer("lo-manager")))
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void searchWithoutDateRangeIsRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/panel/orders").header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isUnprocessableContent());
+    }
+
+    @Test
     void emptyResultIsEmptyList() throws Exception {
-        mockMvc.perform(get(BASE).param("q", "no-such-order").header("Authorization", bearer("lo-manager")))
+        mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "no-such-order").header("Authorization", bearer("lo-manager")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
     }
@@ -140,9 +164,9 @@ class LabOrderControllerTest {
 
     private static String order(String number, String patient) {
         return String.format("""
-                {"orderNumber":"%s","laboratory":"Lab X","saleDate":"2026-11-28","patientName":"%s",
+                {"orderNumber":"%s","laboratory":"Lab X","saleDate":"%s","patientName":"%s",
                  "phone":"3001112233","lensType":"Monofocal","cost":1000,"price":3000,"storageSlot":"4"}
-                """, number, patient);
+                """, number, SALE_DATE, patient);
     }
 
     private String bearer(String userId) {

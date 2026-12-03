@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import java.math.BigDecimal;
@@ -147,13 +148,38 @@ class LabOrderServiceTest {
 
     @Test
     void searchNormalizesAccentsAndPhoneFormatting() {
-        service.search("  PÉREZ ", null);
-        service.search("300 111-2233", LabOrderStatus.READY);
-        service.search(" ", null);
+        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, "  PÉREZ ", null);
+        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, "300 111-2233", LabOrderStatus.READY);
+        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, " ", null);
 
-        verify(repository).search("perez", null);
-        verify(repository).search("3001112233", LabOrderStatus.READY);
-        verify(repository).search(eq(null), eq(null));
+        verify(repository).search(OrderDateType.ARRIVAL, TODAY, TODAY, "perez", null);
+        verify(repository).search(OrderDateType.ARRIVAL, TODAY, TODAY, "3001112233", LabOrderStatus.READY);
+        verify(repository).search(eq(OrderDateType.ARRIVAL), eq(TODAY), eq(TODAY), eq(null), eq(null));
+    }
+
+    @Test
+    void searchDefaultsToArrivalDateAndSingleDay() {
+        service.search(null, TODAY, null, null, null);
+
+        verify(repository).search(OrderDateType.ARRIVAL, TODAY, TODAY, null, null);
+    }
+
+    @Test
+    void searchUsesSaleDateWhenRequested() {
+        service.search(OrderDateType.SALE, TODAY.minusDays(7), TODAY, null, null);
+
+        verify(repository).search(OrderDateType.SALE, TODAY.minusDays(7), TODAY, null, null);
+    }
+
+    @Test
+    void searchRequiresAValidBoundedRange() {
+        assertEquals("VALIDATION_ERROR", assertThrows(ApiException.class,
+                () -> service.search(null, null, TODAY, null, null)).getCode());
+        assertEquals("INVALID_RANGE", assertThrows(ApiException.class,
+                () -> service.search(null, TODAY, TODAY.minusDays(1), null, null)).getCode());
+        assertEquals("RANGE_TOO_LARGE", assertThrows(ApiException.class,
+                () -> service.search(null, TODAY, TODAY.plusDays(LabOrderService.MAX_RANGE_DAYS), null, null))
+                .getCode());
     }
 
     private static LabOrderService.NewOrder order(String number, String cost) {

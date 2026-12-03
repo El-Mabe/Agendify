@@ -133,12 +133,18 @@ Order shape:
 - `orderNumber` is stored in uppercase and is unique (`oc-7` and `OC-7` are the same order).
 - Amounts are whole Colombian pesos. `storageSlot` is optional (max 20 characters).
 
-### `GET /panel/orders?q=&status=`
+### `GET /panel/orders?from=YYYY-MM-DD&to=YYYY-MM-DD&dateType=ARRIVAL&q=&status=`
 
+Orders are always fetched by date range, never all at once.
+
+- `from` (required) and `to` (optional, defaults to `from`): inclusive range, max 31 days.
+- `dateType` (optional): which date the range applies to. `ARRIVAL` (default) = day the order arrived
+  from the lab; `SALE` = day it was sold and sent to the lab.
 - `q` (optional): matches order number, patient name or phone, ignoring case and accents.
   A phone written with spaces or dashes is matched by its digits.
 - `status` (optional): `READY` or `DELIVERED`.
-- Newest arrival first. No results → `200 []`.
+- Newest first by the chosen date. No results → `200 []`.
+- Errors: `422 VALIDATION_ERROR` (missing `from` or bad value), `422 INVALID_RANGE`, `422 RANGE_TOO_LARGE`.
 
 ### `POST /panel/orders/arrivals`
 

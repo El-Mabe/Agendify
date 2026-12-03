@@ -1,6 +1,7 @@
 package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
 
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -12,11 +13,31 @@ public interface SpringDataLabOrderRepository extends JpaRepository<LabOrderJpaE
 
     @Query("""
             select o from LabOrderJpaEntity o
-            where (:status is null or o.status = :status)
+            where o.arrivalDate between :from and :to
+              and (:status is null or o.status = :status)
               and (:query is null or o.searchText like concat('%', :query, '%'))
             order by o.arrivalDate desc, o.createdAt desc
             """)
-    List<LabOrderJpaEntity> search(@Param("query") String query, @Param("status") LabOrderStatus status);
+    List<LabOrderJpaEntity> searchByArrivalDate(
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to,
+            @Param("query") String query,
+            @Param("status") LabOrderStatus status
+    );
+
+    @Query("""
+            select o from LabOrderJpaEntity o
+            where o.saleDate between :from and :to
+              and (:status is null or o.status = :status)
+              and (:query is null or o.searchText like concat('%', :query, '%'))
+            order by o.saleDate desc, o.createdAt desc
+            """)
+    List<LabOrderJpaEntity> searchBySaleDate(
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to,
+            @Param("query") String query,
+            @Param("status") LabOrderStatus status
+    );
 
     Optional<LabOrderJpaEntity> findByOrderNumber(String orderNumber);
 

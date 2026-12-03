@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ocnilentes.mediagenda.modules.order.application.LabOrderService;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import com.ocnilentes.mediagenda.shared.exception.PanelApi;
 import java.time.Instant;
@@ -11,6 +12,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,10 +41,13 @@ public class LabOrderController {
 
     @GetMapping
     public List<OrderResponse> search(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) OrderDateType dateType,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) LabOrderStatus status
     ) {
-        return service.search(q, status).stream().map(OrderResponse::from).toList();
+        return service.search(dateType, from, to, q, status).stream().map(OrderResponse::from).toList();
     }
 
     @PostMapping("/arrivals")

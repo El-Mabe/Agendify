@@ -2,8 +2,10 @@ package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
 
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -22,8 +24,17 @@ public class JpaLabOrderRepository implements LabOrderRepository {
     }
 
     @Override
-    public List<LabOrder> search(String normalizedQuery, LabOrderStatus status) {
-        return springData.search(normalizedQuery, status).stream().map(LabOrderJpaEntity::toDomain).toList();
+    public List<LabOrder> search(
+            OrderDateType dateType,
+            LocalDate from,
+            LocalDate to,
+            String normalizedQuery,
+            LabOrderStatus status
+    ) {
+        List<LabOrderJpaEntity> entities = dateType == OrderDateType.SALE
+                ? springData.searchBySaleDate(from, to, normalizedQuery, status)
+                : springData.searchByArrivalDate(from, to, normalizedQuery, status);
+        return entities.stream().map(LabOrderJpaEntity::toDomain).toList();
     }
 
     @Override

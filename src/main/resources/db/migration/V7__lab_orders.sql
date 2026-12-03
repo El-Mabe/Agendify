@@ -26,4 +26,5 @@ CREATE TABLE lab_orders (
 );
 
 CREATE INDEX idx_lab_orders_arrival_date ON lab_orders (arrival_date DESC);
+CREATE INDEX idx_lab_orders_sale_date ON lab_orders (sale_date DESC);
 CREATE INDEX idx_lab_orders_patient_name ON lab_orders (patient_name);

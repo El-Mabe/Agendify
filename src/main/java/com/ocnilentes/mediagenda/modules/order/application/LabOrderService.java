@@ -2,6 +2,7 @@ package com.ocnilentes.mediagenda.modules.order.application;
 
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
 import com.ocnilentes.mediagenda.modules.whatsapp.application.WhatsappPhoneNormalizer;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
@@ -10,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,6 +29,7 @@ import org.springframework.util.StringUtils;
 public class LabOrderService {
 
     static final int MAX_BATCH_SIZE = 200;
+    static final int MAX_RANGE_DAYS = 31;
     private static final ZoneId CLINIC_ZONE = ZoneId.of("America/Bogota");
     private static final BigDecimal MAX_AMOUNT = BigDecimal.valueOf(1_000_000_000L);
 
@@ -45,8 +48,28 @@ public class LabOrderService {
         this.clock = clock;
     }
 
-    public List<LabOrder> search(String query, LabOrderStatus status) {
-        return repository.search(normalizeQuery(query), status);
+    public List<LabOrder> search(
+            OrderDateType dateType,
+            LocalDate from,
+            LocalDate to,
+            String query,
+            LabOrderStatus status
+    ) {
+        if (from == null) {
+            throw ApiException.unprocessable("VALIDATION_ERROR", "The 'from' date is required.");
+        }
+        LocalDate end = to == null ? from : to;
+        if (end.isBefore(from)) {
+            throw ApiException.unprocessable("INVALID_RANGE", "The 'to' date must not be before 'from'.");
+        }
+        if (ChronoUnit.DAYS.between(from, end) >= MAX_RANGE_DAYS) {
+            throw ApiException.unprocessable(
+                    "RANGE_TOO_LARGE",
+                    "The date range cannot exceed " + MAX_RANGE_DAYS + " days."
+            );
+        }
+        OrderDateType type = dateType == null ? OrderDateType.ARRIVAL : dateType;
+        return repository.search(type, from, end, normalizeQuery(query), status);
     }
 
     /**

@@ -11,32 +11,34 @@ import org.springframework.data.repository.query.Param;
 
 public interface SpringDataLabOrderRepository extends JpaRepository<LabOrderJpaEntity, String> {
 
+    // Sin parámetros nulos: Postgres no infiere el tipo de un null en LIKE (varchar ~~ bytea).
+    // "Cualquier texto" es query = "" y "cualquier estado" es la lista completa.
     @Query("""
             select o from LabOrderJpaEntity o
             where o.arrivalDate between :from and :to
-              and (:status is null or o.status = :status)
-              and (:query is null or o.searchText like concat('%', :query, '%'))
+              and o.status in :statuses
+              and o.searchText like concat('%', :query, '%')
             order by o.arrivalDate desc, o.createdAt desc
             """)
     List<LabOrderJpaEntity> searchByArrivalDate(
             @Param("from") LocalDate from,
             @Param("to") LocalDate to,
             @Param("query") String query,
-            @Param("status") LabOrderStatus status
+            @Param("statuses") Collection<LabOrderStatus> statuses
     );
 
     @Query("""
             select o from LabOrderJpaEntity o
             where o.saleDate between :from and :to
-              and (:status is null or o.status = :status)
-              and (:query is null or o.searchText like concat('%', :query, '%'))
+              and o.status in :statuses
+              and o.searchText like concat('%', :query, '%')
             order by o.saleDate desc, o.createdAt desc
             """)
     List<LabOrderJpaEntity> searchBySaleDate(
             @Param("from") LocalDate from,
             @Param("to") LocalDate to,
             @Param("query") String query,
-            @Param("status") LabOrderStatus status
+            @Param("statuses") Collection<LabOrderStatus> statuses
     );
 
     Optional<LabOrderJpaEntity> findByOrderNumber(String orderNumber);

@@ -31,9 +31,11 @@ public class JpaLabOrderRepository implements LabOrderRepository {
             String normalizedQuery,
             LabOrderStatus status
     ) {
+        String query = normalizedQuery == null ? "" : normalizedQuery;
+        List<LabOrderStatus> statuses = status == null ? List.of(LabOrderStatus.values()) : List.of(status);
         List<LabOrderJpaEntity> entities = dateType == OrderDateType.SALE
-                ? springData.searchBySaleDate(from, to, normalizedQuery, status)
-                : springData.searchByArrivalDate(from, to, normalizedQuery, status);
+                ? springData.searchBySaleDate(from, to, query, statuses)
+                : springData.searchByArrivalDate(from, to, query, statuses);
         return entities.stream().map(LabOrderJpaEntity::toDomain).toList();
     }
 

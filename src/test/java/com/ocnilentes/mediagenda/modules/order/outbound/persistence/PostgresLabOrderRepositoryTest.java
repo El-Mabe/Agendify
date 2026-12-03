@@ -1,0 +1,98 @@
+package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.ocnilentes.mediagenda.bootstrap.MediAgendaApplication;
+import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
+import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
+import com.ocnilentes.mediagenda.shared.exception.ApiException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+// Corre contra Postgres real: H2 acepta consultas que Postgres rechaza (por ejemplo, nulls sin tipo en LIKE).
+@SpringBootTest(classes = MediAgendaApplication.class)
+@Testcontainers(disabledWithoutDocker = true)
+class PostgresLabOrderRepositoryTest {
+
+    private static final LocalDate ARRIVAL = LocalDate.of(2026, 12, 2);
+    private static final LocalDate SALE = LocalDate.of(2026, 11, 28);
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("spring.flyway.enabled", () -> "true");
+    }
+
+    @Autowired
+    private JpaLabOrderRepository repository;
+
+    @Autowired
+    private SpringDataLabOrderRepository springData;
+
+    @BeforeEach
+    void cleanDatabase() {
+        springData.deleteAll();
+        repository.insertAll(List.of(order("OC-1", "Ana Pérez"), order("OC-2", "Luis Gómez")));
+    }
+
+    @Test
+    void searchesWithoutQueryOrStatus() {
+        assertEquals(2, repository.search(OrderDateType.ARRIVAL, ARRIVAL, ARRIVAL, null, null).size());
+        assertEquals(2, repository.search(OrderDateType.SALE, SALE, SALE, null, null).size());
+    }
+
+    @Test
+    void searchesByNormalizedTextAndStatus() {
+        List<LabOrder> found = repository.search(OrderDateType.ARRIVAL, ARRIVAL, ARRIVAL, "perez", null);
+
+        assertEquals(1, found.size());
+        assertEquals("OC-1", found.getFirst().orderNumber());
+        assertEquals(0, repository.search(
+                OrderDateType.ARRIVAL, ARRIVAL, ARRIVAL, null, LabOrderStatus.DELIVERED).size());
+        assertEquals(2, repository.search(
+                OrderDateType.ARRIVAL, ARRIVAL, ARRIVAL, "3001112233", LabOrderStatus.READY).size());
+    }
+
+    @Test
+    void storesDeliveryAndComputedProfit() {
+        LabOrder order = repository.findByOrderNumber("OC-1").orElseThrow();
+        LabOrder delivered = repository.update(order.delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1"));
+
+        assertEquals(LabOrderStatus.DELIVERED, delivered.status());
+        assertEquals("u-1", delivered.deliveredBy());
+        assertEquals(2000, repository.findById(order.id()).orElseThrow().profit());
+    }
+
+    @Test
+    void databaseRejectsDuplicateOrderNumber() {
+        ApiException exception = assertThrows(ApiException.class,
+                () -> repository.insertAll(List.of(order("OC-1", "Otra persona"))));
+
+        assertEquals("DUPLICATE_ORDER_NUMBER", exception.getCode());
+    }
+
+    private static LabOrder order(String number, String patient) {
+        return new LabOrder(UUID.randomUUID().toString(), number, "Lab X", SALE, ARRIVAL, patient,
+                "573001112233", "Monofocal", 1000, 3000, "4", LabOrderStatus.READY, "u-1", null, null);
+    }
+}

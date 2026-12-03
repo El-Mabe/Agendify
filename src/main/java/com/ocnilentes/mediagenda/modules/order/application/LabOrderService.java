@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,6 +71,16 @@ public class LabOrderService {
         }
         OrderDateType type = dateType == null ? OrderDateType.ARRIVAL : dateType;
         return repository.search(type, from, end, normalizeQuery(query), status);
+    }
+
+    /**
+     * Status for the public lookup. Empty when the number is unknown or invalid.
+     */
+    public Optional<LabOrderStatus> findPublicStatus(String orderNumber) {
+        if (!StringUtils.hasText(orderNumber) || orderNumber.trim().length() > 40) {
+            return Optional.empty();
+        }
+        return repository.findByOrderNumber(orderNumber.trim().toUpperCase(Locale.ROOT)).map(LabOrder::status);
     }
 
     /**

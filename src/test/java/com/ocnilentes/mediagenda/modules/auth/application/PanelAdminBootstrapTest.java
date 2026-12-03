@@ -64,7 +64,8 @@ class PanelAdminBootstrapTest {
     private PanelAdminBootstrap bootstrap(String username, String password) {
         PanelProperties properties = new PanelProperties(
                 null,
-                new PanelProperties.BootstrapAdmin(username, password, null)
+                new PanelProperties.BootstrapAdmin(username, password, null),
+                null
         );
         return new PanelAdminBootstrap(properties, repository, encoder);
     }

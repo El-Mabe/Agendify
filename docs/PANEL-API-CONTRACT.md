@@ -185,3 +185,21 @@ Errors carry `details.index` (0-based position in `orders`) and, when known, `de
 - `DELIVERED → READY` → `422 INVALID_STATUS_TRANSITION`.
 - Unknown status → `422 INVALID_STATUS`. Unknown id → `404 ORDER_NOT_FOUND`.
 - `200` with the updated order.
+
+## Public order lookup
+
+### `GET /public/orders/{orderNumber}`
+
+No login. Case-insensitive (`oc-7` finds `OC-7`).
+
+```json
+// 200, order found
+{ "status": "READY" }          // or "DELIVERED"
+
+// 200, order not found (same answer, so it does not reveal which numbers exist)
+{ "status": null, "message": "Still at the lab or does not exist." }
+```
+
+- Never returns name, phone, document number, prices or storage slot.
+- Rate limit per client IP: 20 requests per minute by default. Over the limit →
+  `429 RATE_LIMITED` with a `Retry-After` header (seconds).

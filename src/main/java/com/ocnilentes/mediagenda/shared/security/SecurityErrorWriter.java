@@ -27,7 +27,7 @@ final class SecurityErrorWriter {
         write(request, response, HttpStatus.FORBIDDEN, "FORBIDDEN", FORBIDDEN_MESSAGE);
     }
 
-    private static void write(
+    static void write(
             HttpServletRequest request,
             HttpServletResponse response,
             HttpStatus status,

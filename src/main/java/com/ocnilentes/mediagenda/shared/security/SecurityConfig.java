@@ -2,6 +2,8 @@ package com.ocnilentes.mediagenda.shared.security;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.ocnilentes.mediagenda.shared.config.PanelProperties;
+import java.time.Clock;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -86,6 +88,20 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         return http.build();
+    }
+
+    @Bean
+    FilterRegistrationBean<PublicRateLimitFilter> publicRateLimitFilter(PanelProperties properties) {
+        PanelProperties.PublicLookup lookup = properties.publicLookup();
+        FixedWindowRateLimiter limiter = new FixedWindowRateLimiter(
+                lookup.maxRequests(),
+                lookup.window(),
+                Clock.systemUTC()
+        );
+        FilterRegistrationBean<PublicRateLimitFilter> registration =
+                new FilterRegistrationBean<>(new PublicRateLimitFilter(limiter, lookup));
+        registration.addUrlPatterns(PUBLIC_PREFIX + "*");
+        return registration;
     }
 
     @Bean

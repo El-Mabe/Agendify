@@ -93,9 +93,13 @@ panel:
     username: ${PANEL_ADMIN_USERNAME:}
     password: ${PANEL_ADMIN_PASSWORD:}
     display-name: ${PANEL_ADMIN_DISPLAY_NAME:Administrator}
-  public-lookup:
-    # Requests allowed per client IP and window on /api/v1/public/**.
-    max-requests: ${PUBLIC_LOOKUP_MAX_REQUESTS:20}
-    window: ${PUBLIC_LOOKUP_WINDOW:1m}
+  rate-limit:
     # Railway puts a proxy in front: the client IP is the last X-Forwarded-For entry.
-    use-forwarded-for: ${PUBLIC_LOOKUP_USE_FORWARDED_FOR:true}
+    use-forwarded-for: ${RATE_LIMIT_USE_FORWARDED_FOR:true}
+    # Requests allowed per client IP and window.
+    public-lookup:
+      max-requests: ${PUBLIC_LOOKUP_MAX_REQUESTS:20}
+      window: ${PUBLIC_LOOKUP_WINDOW:1m}
+    login:
+      max-requests: ${LOGIN_MAX_ATTEMPTS:10}
+      window: ${LOGIN_WINDOW:1m}

@@ -91,16 +91,30 @@ public class SecurityConfig {
     }
 
     @Bean
-    FilterRegistrationBean<PublicRateLimitFilter> publicRateLimitFilter(PanelProperties properties) {
-        PanelProperties.PublicLookup lookup = properties.publicLookup();
+    FilterRegistrationBean<ClientRateLimitFilter> publicRateLimitFilter(PanelProperties properties) {
+        PanelProperties.RateLimit rateLimit = properties.rateLimit();
+        return rateLimitFilter(rateLimit.publicLookup(), rateLimit.useForwardedFor(), PUBLIC_PREFIX + "*");
+    }
+
+    @Bean
+    FilterRegistrationBean<ClientRateLimitFilter> loginRateLimitFilter(PanelProperties properties) {
+        PanelProperties.RateLimit rateLimit = properties.rateLimit();
+        return rateLimitFilter(rateLimit.login(), rateLimit.useForwardedFor(), LOGIN_ROUTE);
+    }
+
+    private static FilterRegistrationBean<ClientRateLimitFilter> rateLimitFilter(
+            PanelProperties.Limit limit,
+            boolean useForwardedFor,
+            String urlPattern
+    ) {
         FixedWindowRateLimiter limiter = new FixedWindowRateLimiter(
-                lookup.maxRequests(),
-                lookup.window(),
+                limit.maxRequests(),
+                limit.window(),
                 Clock.systemUTC()
         );
-        FilterRegistrationBean<PublicRateLimitFilter> registration =
-                new FilterRegistrationBean<>(new PublicRateLimitFilter(limiter, lookup));
-        registration.addUrlPatterns(PUBLIC_PREFIX + "*");
+        FilterRegistrationBean<ClientRateLimitFilter> registration =
+                new FilterRegistrationBean<>(new ClientRateLimitFilter(limiter, useForwardedFor));
+        registration.addUrlPatterns(urlPattern);
         return registration;
     }
 

@@ -1,6 +1,5 @@
 package com.ocnilentes.mediagenda.shared.security;
 
-import com.ocnilentes.mediagenda.shared.config.PanelProperties;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,16 +11,17 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Limits requests per client IP on the public endpoints, so order numbers cannot be guessed by brute force.
+ * Limits requests per client IP on the routes it is registered for (public lookup, login),
+ * so order numbers or passwords cannot be guessed by brute force.
  */
-public class PublicRateLimitFilter extends OncePerRequestFilter {
+public class ClientRateLimitFilter extends OncePerRequestFilter {
 
     private final FixedWindowRateLimiter limiter;
     private final boolean useForwardedFor;
 
-    public PublicRateLimitFilter(FixedWindowRateLimiter limiter, PanelProperties.PublicLookup properties) {
+    public ClientRateLimitFilter(FixedWindowRateLimiter limiter, boolean useForwardedFor) {
         this.limiter = limiter;
-        this.useForwardedFor = properties.useForwardedFor();
+        this.useForwardedFor = useForwardedFor;
     }
 
     @Override

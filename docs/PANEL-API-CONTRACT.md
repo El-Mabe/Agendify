@@ -24,7 +24,8 @@ Source of truth for `ocnilentes-web`. It replaces the Spanish names in `ENDPOINT
 ```
 
 `user.office` (`"A" | "B"`) is present only when `role = DOCTOR`.
-Errors: `422 MISSING_CREDENTIALS`, `401 INVALID_CREDENTIALS`. Token lifetime: 12 h, no refresh.
+Errors: `422 MISSING_CREDENTIALS`, `401 INVALID_CREDENTIALS`, `429 RATE_LIMITED` (more than 10 attempts per
+minute from the same IP; wait the seconds in `Retry-After`). Token lifetime: 12 h, no refresh.
 
 ### `GET /auth/me`
 
@@ -173,6 +174,11 @@ Errors carry `details.index` (0-based position in `orders`) and, when known, `de
 | 422 | `INVALID_PHONE` | Not a valid phone number |
 | 422 | `INVALID_AMOUNT` | Cost or price not a whole number ≥ 0 (`details.field` says which) |
 | 422 | `INVALID_STORAGE_SLOT` | Longer than 20 characters |
+
+### `POST /panel/orders`
+
+Registers a single arrived order. Same body as one item of `orders` in `/arrivals` and the same rules and
+error codes (`details.index` is always `0`). `201` with the created order.
 
 ### `PATCH /panel/orders/{id}`
 

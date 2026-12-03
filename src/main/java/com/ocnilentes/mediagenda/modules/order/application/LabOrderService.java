@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -81,6 +82,14 @@ public class LabOrderService {
             return Optional.empty();
         }
         return repository.findByOrderNumber(orderNumber.trim().toUpperCase(Locale.ROOT)).map(LabOrder::status);
+    }
+
+    /**
+     * Registers a single arrived order, with the same rules as a batch of one.
+     */
+    @Transactional
+    public LabOrder registerArrival(NewOrder order, String userId) {
+        return registerArrivals(Collections.singletonList(order), userId).getFirst();
     }
 
     /**

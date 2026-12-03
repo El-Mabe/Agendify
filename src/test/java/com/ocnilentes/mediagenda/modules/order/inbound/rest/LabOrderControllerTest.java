@@ -142,6 +142,27 @@ class LabOrderControllerTest {
     }
 
     @Test
+    void createsSingleOrder() throws Exception {
+        mockMvc.perform(post(BASE)
+                        .header("Authorization", bearer("lo-manager"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(order("t5-1", "Ana")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").isNotEmpty())
+                .andExpect(jsonPath("$.orderNumber").value("T5-1"))
+                .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.arrivalDate").value(TODAY.toString()))
+                .andExpect(jsonPath("$.profit").value(2000));
+
+        mockMvc.perform(post(BASE)
+                        .header("Authorization", bearer("lo-manager"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(order("T5-1", "Ana")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_ORDER_NUMBER"));
+    }
+
+    @Test
     void emptyResultIsEmptyList() throws Exception {
         mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "no-such-order").header("Authorization", bearer("lo-manager")))
                 .andExpect(status().isOk())

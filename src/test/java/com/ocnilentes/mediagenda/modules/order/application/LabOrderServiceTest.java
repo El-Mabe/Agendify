@@ -1,0 +1,168 @@
+package com.ocnilentes.mediagenda.modules.order.application;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
+import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
+import com.ocnilentes.mediagenda.shared.exception.ApiException;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+
+class LabOrderServiceTest {
+
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-02T15:00:00Z"), ZoneId.of("America/Bogota"));
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 2);
+
+    private final LabOrderRepository repository = mock(LabOrderRepository.class);
+    private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+    private LabOrderService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new LabOrderService(repository, publisher, CLOCK);
+        when(repository.findExistingOrderNumbers(anyCollection())).thenReturn(Set.of());
+        when(repository.insertAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void registersBatchAsReadyArrivingTodayAndPublishesEvent() {
+        List<LabOrder> saved = service.registerArrivals(List.of(order("oc-8", "1000"), order("OC-9", "0")), "u-1");
+
+        LabOrder first = saved.getFirst();
+        assertEquals("OC-8", first.orderNumber());
+        assertEquals(TODAY, first.arrivalDate());
+        assertEquals(LabOrderStatus.READY, first.status());
+        assertEquals("573001112233", first.phone());
+        assertEquals(2000, first.profit());
+        assertEquals("u-1", first.createdBy());
+        verify(publisher).publishEvent(any(LabOrdersArrivedEvent.class));
+    }
+
+    @Test
+    void rejectsRepeatedNumberInsideBatchIgnoringCase() {
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.registerArrivals(List.of(order("OC-8", "1000"), order("oc-8", "1000")), "u-1"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("DUPLICATE_ORDER_NUMBER", exception.getCode());
+        assertEquals(1, exception.getDetails().get("index"));
+        assertEquals("OC-8", exception.getDetails().get("orderNumber"));
+        verify(repository, never()).insertAll(any());
+    }
+
+    @Test
+    void rejectsNumberThatAlreadyExists() {
+        when(repository.findExistingOrderNumbers(anyCollection())).thenReturn(Set.of("OC-9"));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.registerArrivals(List.of(order("OC-8", "1000"), order("OC-9", "1000")), "u-1"));
+
+        assertEquals("DUPLICATE_ORDER_NUMBER", exception.getCode());
+        assertEquals(1, exception.getDetails().get("index"));
+        verify(repository, never()).insertAll(any());
+    }
+
+    @Test
+    void rejectsDecimalOrNegativeAmounts() {
+        ApiException decimal = assertThrows(ApiException.class,
+                () -> service.registerArrivals(List.of(order("OC-8", "1000.5")), "u-1"));
+        ApiException negative = assertThrows(ApiException.class,
+                () -> service.registerArrivals(List.of(order("OC-8", "-1")), "u-1"));
+
+        assertEquals("INVALID_AMOUNT", decimal.getCode());
+        assertEquals("cost", decimal.getDetails().get("field"));
+        assertEquals("INVALID_AMOUNT", negative.getCode());
+    }
+
+    @Test
+    void acceptsWholeAmountsWrittenWithDecimals() {
+        List<LabOrder> saved = service.registerArrivals(List.of(order("OC-8", "1000.00")), "u-1");
+
+        assertEquals(1000, saved.getFirst().cost());
+    }
+
+    @Test
+    void rejectsFutureSaleDateAndEmptyBatch() {
+        LabOrderService.NewOrder future = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.plusDays(1),
+                "Ana", "3001112233", "Monofocal", BigDecimal.ONE, BigDecimal.TEN, null);
+
+        assertEquals("INVALID_SALE_DATE", assertThrows(ApiException.class,
+                () -> service.registerArrivals(List.of(future), "u-1")).getCode());
+        assertEquals("EMPTY_BATCH", assertThrows(ApiException.class,
+                () -> service.registerArrivals(List.of(), "u-1")).getCode());
+    }
+
+    @Test
+    void deliversReadyOrderAndRecordsWhoAndWhen() {
+        when(repository.findById("o-1")).thenReturn(Optional.of(existing(LabOrderStatus.READY)));
+
+        LabOrder updated = service.update("o-1", new LabOrderService.OrderChanges("DELIVERED", false, null), "u-2");
+
+        assertEquals(LabOrderStatus.DELIVERED, updated.status());
+        assertEquals(CLOCK.instant(), updated.deliveredAt());
+        assertEquals("u-2", updated.deliveredBy());
+        assertEquals("4", updated.storageSlot());
+    }
+
+    @Test
+    void deliveredOrderCannotGoBackToReady() {
+        when(repository.findById("o-1")).thenReturn(Optional.of(existing(LabOrderStatus.DELIVERED)));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.update("o-1", new LabOrderService.OrderChanges("READY", false, null), "u-2"));
+
+        assertEquals("INVALID_STATUS_TRANSITION", exception.getCode());
+        verify(repository, never()).update(any());
+    }
+
+    @Test
+    void clearsStorageSlotWhenSentEmpty() {
+        when(repository.findById("o-1")).thenReturn(Optional.of(existing(LabOrderStatus.READY)));
+
+        LabOrder updated = service.update("o-1", new LabOrderService.OrderChanges(null, true, " "), "u-2");
+
+        assertNull(updated.storageSlot());
+    }
+
+    @Test
+    void searchNormalizesAccentsAndPhoneFormatting() {
+        service.search("  PÉREZ ", null);
+        service.search("300 111-2233", LabOrderStatus.READY);
+        service.search(" ", null);
+
+        verify(repository).search("perez", null);
+        verify(repository).search("3001112233", LabOrderStatus.READY);
+        verify(repository).search(eq(null), eq(null));
+    }
+
+    private static LabOrderService.NewOrder order(String number, String cost) {
+        return new LabOrderService.NewOrder(number, "Lab X", TODAY.minusDays(4), "Ana Pérez", "300 111 2233",
+                "Monofocal", new BigDecimal(cost), new BigDecimal("3000"), "4");
+    }
+
+    private static LabOrder existing(LabOrderStatus status) {
+        return new LabOrder("o-1", "OC-7", "Lab X", TODAY.minusDays(4), TODAY, "Ana", "573001112233",
+                "Monofocal", 1000, 3000, "4", status, "u-1", null, null);
+    }
+}

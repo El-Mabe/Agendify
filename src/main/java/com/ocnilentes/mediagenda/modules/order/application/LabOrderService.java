@@ -1,0 +1,258 @@
+package com.ocnilentes.mediagenda.modules.order.application;
+
+import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
+import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
+import com.ocnilentes.mediagenda.modules.whatsapp.application.WhatsappPhoneNormalizer;
+import com.ocnilentes.mediagenda.shared.exception.ApiException;
+import com.ocnilentes.mediagenda.shared.util.TextNormalizer;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+@Service
+public class LabOrderService {
+
+    static final int MAX_BATCH_SIZE = 200;
+    private static final ZoneId CLINIC_ZONE = ZoneId.of("America/Bogota");
+    private static final BigDecimal MAX_AMOUNT = BigDecimal.valueOf(1_000_000_000L);
+
+    private final LabOrderRepository repository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
+
+    @Autowired
+    public LabOrderService(LabOrderRepository repository, ApplicationEventPublisher eventPublisher) {
+        this(repository, eventPublisher, Clock.system(CLINIC_ZONE));
+    }
+
+    LabOrderService(LabOrderRepository repository, ApplicationEventPublisher eventPublisher, Clock clock) {
+        this.repository = repository;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
+    }
+
+    public List<LabOrder> search(String query, LabOrderStatus status) {
+        return repository.search(normalizeQuery(query), status);
+    }
+
+    /**
+     * Registers a batch of arrived orders. All or nothing: any invalid or duplicated order rejects the batch.
+     */
+    @Transactional
+    public List<LabOrder> registerArrivals(List<NewOrder> orders, String userId) {
+        if (orders == null || orders.isEmpty()) {
+            throw ApiException.unprocessable("EMPTY_BATCH", "The batch must contain at least one order.");
+        }
+        if (orders.size() > MAX_BATCH_SIZE) {
+            throw ApiException.unprocessable(
+                    "BATCH_TOO_LARGE",
+                    "A batch cannot contain more than " + MAX_BATCH_SIZE + " orders."
+            );
+        }
+        LocalDate today = LocalDate.now(clock);
+        List<LabOrder> validated = new ArrayList<>();
+        Map<String, Integer> indexByNumber = new HashMap<>();
+        for (int index = 0; index < orders.size(); index++) {
+            LabOrder order = validate(orders.get(index), index, today, userId);
+            Integer previous = indexByNumber.putIfAbsent(order.orderNumber(), index);
+            if (previous != null) {
+                throw duplicateOrderNumber(order.orderNumber(), index, "is repeated in the batch");
+            }
+            validated.add(order);
+        }
+        Set<String> existing = repository.findExistingOrderNumbers(indexByNumber.keySet());
+        if (!existing.isEmpty()) {
+            String number = validated.stream()
+                    .map(LabOrder::orderNumber)
+                    .filter(existing::contains)
+                    .findFirst()
+                    .orElseThrow();
+            throw duplicateOrderNumber(number, indexByNumber.get(number), "already exists");
+        }
+
+        List<LabOrder> saved = repository.insertAll(validated);
+        eventPublisher.publishEvent(new LabOrdersArrivedEvent(saved.stream().map(LabOrder::id).toList()));
+        return saved;
+    }
+
+    @Transactional
+    public LabOrder update(String id, OrderChanges changes, String userId) {
+        LabOrder order = repository.findById(id)
+                .orElseThrow(() -> ApiException.notFound("ORDER_NOT_FOUND", "Order not found."));
+        if (changes.hasStorageSlot()) {
+            order = order.withStorageSlot(validateStorageSlot(changes.storageSlot(), null));
+        }
+        if (changes.status() != null) {
+            order = applyStatus(order, changes.status(), userId);
+        }
+        return repository.update(order);
+    }
+
+    private LabOrder applyStatus(LabOrder order, String requested, String userId) {
+        LabOrderStatus target = parseStatus(requested);
+        if (target == order.status()) {
+            return order;
+        }
+        if (target == LabOrderStatus.READY) {
+            throw ApiException.unprocessable(
+                    "INVALID_STATUS_TRANSITION",
+                    "A delivered order cannot go back to ready."
+            );
+        }
+        return order.delivered(clock.instant(), userId);
+    }
+
+    private static LabOrderStatus parseStatus(String value) {
+        try {
+            return LabOrderStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw ApiException.unprocessable("INVALID_STATUS", "Status must be READY or DELIVERED.");
+        }
+    }
+
+    private LabOrder validate(NewOrder order, int index, LocalDate today, String userId) {
+        if (order == null) {
+            throw invalid("VALIDATION_ERROR", "Order data is missing.", index, null);
+        }
+        String number = requireText(order.orderNumber(), 40, "INVALID_ORDER_NUMBER",
+                "Order number is required (max 40 characters).", index, null);
+        // Se guarda en mayúsculas para que "oc-7" y "OC-7" cuenten como el mismo número.
+        number = number.toUpperCase(Locale.ROOT);
+        String laboratory = requireText(order.laboratory(), 120, "INVALID_LABORATORY",
+                "Laboratory is required (max 120 characters).", index, number);
+        String patientName = requireText(order.patientName(), 200, "INVALID_PATIENT_NAME",
+                "Patient name is required (max 200 characters).", index, number);
+        String lensType = requireText(order.lensType(), 120, "INVALID_LENS_TYPE",
+                "Lens type is required (max 120 characters).", index, number);
+        if (order.saleDate() == null || order.saleDate().isAfter(today)) {
+            throw invalid("INVALID_SALE_DATE", "Sale date is required and cannot be in the future.", index, number);
+        }
+        if (!WhatsappPhoneNormalizer.isLikelyPhone(order.phone())) {
+            throw invalid("INVALID_PHONE", "Phone number is not valid.", index, number);
+        }
+        long cost = validateAmount(order.cost(), "cost", index, number);
+        long price = validateAmount(order.price(), "price", index, number);
+        return new LabOrder(
+                UUID.randomUUID().toString(),
+                number,
+                laboratory,
+                order.saleDate(),
+                today,
+                patientName,
+                WhatsappPhoneNormalizer.normalize(order.phone()),
+                lensType,
+                cost,
+                price,
+                validateStorageSlot(order.storageSlot(), index),
+                LabOrderStatus.READY,
+                userId,
+                null,
+                null
+        );
+    }
+
+    private static long validateAmount(BigDecimal amount, String field, int index, String number) {
+        boolean valid = amount != null
+                && amount.signum() >= 0
+                && amount.compareTo(MAX_AMOUNT) <= 0
+                && amount.stripTrailingZeros().scale() <= 0;
+        if (!valid) {
+            throw invalid("INVALID_AMOUNT",
+                    "The " + field + " must be a whole number of pesos, zero or greater.", index, number)
+                    .withDetails(details(index, number, field));
+        }
+        return amount.longValueExact();
+    }
+
+    private static String validateStorageSlot(String value, Integer index) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String slot = value.trim();
+        if (slot.length() > 20) {
+            throw invalid("INVALID_STORAGE_SLOT", "Storage slot cannot exceed 20 characters.", index, null);
+        }
+        return slot;
+    }
+
+    private static String requireText(
+            String value,
+            int maxLength,
+            String code,
+            String message,
+            int index,
+            String number
+    ) {
+        if (!StringUtils.hasText(value) || value.trim().length() > maxLength) {
+            throw invalid(code, message, index, number);
+        }
+        return value.trim();
+    }
+
+    private static String normalizeQuery(String query) {
+        if (!StringUtils.hasText(query)) {
+            return null;
+        }
+        String normalized = TextNormalizer.forSearch(query).replace("%", "").replace("_", "");
+        // Un teléfono escrito con espacios o guiones se busca solo por sus dígitos.
+        if (normalized.matches("[0-9 +()-]+")) {
+            normalized = normalized.replaceAll("[^0-9]", "");
+        }
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private static ApiException duplicateOrderNumber(String number, int index, String reason) {
+        return ApiException.conflict("DUPLICATE_ORDER_NUMBER", "Order number " + number + " " + reason + ".")
+                .withDetails(details(index, number, null));
+    }
+
+    private static ApiException invalid(String code, String message, Integer index, String number) {
+        ApiException exception = ApiException.unprocessable(code, message);
+        return index == null ? exception : exception.withDetails(details(index, number, null));
+    }
+
+    private static Map<String, Object> details(int index, String number, String field) {
+        Map<String, Object> details = new HashMap<>();
+        details.put("index", index);
+        if (number != null) {
+            details.put("orderNumber", number);
+        }
+        if (field != null) {
+            details.put("field", field);
+        }
+        return details;
+    }
+
+    public record NewOrder(
+            String orderNumber,
+            String laboratory,
+            LocalDate saleDate,
+            String patientName,
+            String phone,
+            String lensType,
+            BigDecimal cost,
+            BigDecimal price,
+            String storageSlot
+    ) {
+    }
+
+    /**
+     * Requested changes; hasStorageSlot distinguishes "clear the slot" from "not sent".
+     */
+    public record OrderChanges(String status, boolean hasStorageSlot, String storageSlot) {
+    }
+}

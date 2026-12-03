@@ -1,8 +1,9 @@
 package com.ocnilentes.mediagenda.shared.exception;
 
-import com.ocnilentes.mediagenda.shared.response.ApiErrorResponse;
+import com.ocnilentes.mediagenda.shared.response.PanelErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
@@ -27,12 +28,12 @@ public class PanelApiExceptionHandler {
     private static final String INVALID_REQUEST_MESSAGE = "The request data is not valid.";
 
     @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ApiErrorResponse> handleApi(ApiException exception, HttpServletRequest request) {
-        return build(exception.getStatus(), exception.getCode(), exception.getMessage(), request);
+    public ResponseEntity<PanelErrorResponse> handleApi(ApiException exception, HttpServletRequest request) {
+        return build(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiErrorResponse> handleValidation(
+    public ResponseEntity<PanelErrorResponse> handleValidation(
             MethodArgumentNotValidException exception,
             HttpServletRequest request
     ) {
@@ -48,12 +49,12 @@ public class PanelApiExceptionHandler {
             MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class
     })
-    public ResponseEntity<ApiErrorResponse> handleUnreadable(Exception exception, HttpServletRequest request) {
+    public ResponseEntity<PanelErrorResponse> handleUnreadable(Exception exception, HttpServletRequest request) {
         return build(HttpStatus.UNPROCESSABLE_CONTENT, VALIDATION_ERROR, INVALID_REQUEST_MESSAGE, request);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<ApiErrorResponse> handleConflict(
+    public ResponseEntity<PanelErrorResponse> handleConflict(
             DataIntegrityViolationException exception,
             HttpServletRequest request
     ) {
@@ -69,7 +70,7 @@ public class PanelApiExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception exception, HttpServletRequest request) {
+    public ResponseEntity<PanelErrorResponse> handleUnexpected(Exception exception, HttpServletRequest request) {
         log.error("Unhandled exception on {}", request.getRequestURI(), exception);
         return build(
                 HttpStatus.INTERNAL_SERVER_ERROR,
@@ -79,13 +80,23 @@ public class PanelApiExceptionHandler {
         );
     }
 
-    private ResponseEntity<ApiErrorResponse> build(
+    private ResponseEntity<PanelErrorResponse> build(
             HttpStatus status,
             String code,
             String message,
             HttpServletRequest request
     ) {
+        return build(status, code, message, null, request);
+    }
+
+    private ResponseEntity<PanelErrorResponse> build(
+            HttpStatus status,
+            String code,
+            String message,
+            Map<String, Object> details,
+            HttpServletRequest request
+    ) {
         return ResponseEntity.status(status)
-                .body(new ApiErrorResponse(code, message, Instant.now(), request.getRequestURI()));
+                .body(new PanelErrorResponse(code, message, Instant.now(), request.getRequestURI(), details));
     }
 }

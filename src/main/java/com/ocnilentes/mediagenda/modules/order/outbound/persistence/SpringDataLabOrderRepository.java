@@ -1,0 +1,25 @@
+package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
+
+import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface SpringDataLabOrderRepository extends JpaRepository<LabOrderJpaEntity, String> {
+
+    @Query("""
+            select o from LabOrderJpaEntity o
+            where (:status is null or o.status = :status)
+              and (:query is null or o.searchText like concat('%', :query, '%'))
+            order by o.arrivalDate desc, o.createdAt desc
+            """)
+    List<LabOrderJpaEntity> search(@Param("query") String query, @Param("status") LabOrderStatus status);
+
+    Optional<LabOrderJpaEntity> findByOrderNumber(String orderNumber);
+
+    @Query("select o.orderNumber from LabOrderJpaEntity o where o.orderNumber in :orderNumbers")
+    List<String> findExistingOrderNumbers(@Param("orderNumbers") Collection<String> orderNumbers);
+}

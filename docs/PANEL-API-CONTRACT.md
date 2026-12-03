@@ -7,7 +7,8 @@ Source of truth for `ocnilentes-web`. It replaces the Spanish names in `ENDPOINT
 - Base path: `/api/v1`. Auth: `Authorization: Bearer <token>`. Public: `POST /auth/login`, `/public/**`.
 - Roles: `ADMIN`, `DOCTOR`, `RECEPTIONIST`, `ORDER_MANAGER`.
 - Dates `YYYY-MM-DD`, times `HH:mm`, time zone `America/Bogota`.
-- Errors: `{ "code", "message", "timestamp", "path" }`. `message` is English; translate in the front using `code`.
+- Errors: `{ "code", "message", "timestamp", "path", "details"? }`. `message` is English; translate in the
+  front using `code`. `details` appears only when the front needs extra data (e.g. which order failed).
 - Status codes: `401` invalid/expired session (`SESSION_INVALID`), `403` wrong role (`FORBIDDEN`),
   `404` unknown id, `409` conflict, `422` validation. Empty lists are `200 []`, never `404`.
 
@@ -101,3 +102,80 @@ and disappears from the list. `404 APPOINTMENT_NOT_FOUND` for an unknown id.
 
 Side effects: create, update and delete are mirrored to Google Sheets like bot appointments, and WhatsApp
 reminders apply to panel appointments too. `notes` lives only in the database (no Sheets column).
+
+## Lab orders
+
+Roles: ADMIN, ORDER_MANAGER.
+
+Order shape:
+
+```json
+{
+  "id": "1b2c...",
+  "orderNumber": "OC-7",
+  "laboratory": "Lab X",
+  "saleDate": "2026-11-28",
+  "arrivalDate": "2026-12-02",
+  "patientName": "Ana Pérez",
+  "phone": "573001112233",
+  "lensType": "Monofocal",
+  "cost": 1000,
+  "price": 3000,
+  "profit": 2000,
+  "storageSlot": "4",
+  "status": "READY",
+  "deliveredAt": "2026-12-03T15:20:00Z"
+}
+```
+
+- `status`: `READY | DELIVERED`. `deliveredAt` is present only once delivered.
+- `profit = price - cost`, computed by the server. `arrivalDate` is the registration day (Bogotá), set by the server.
+- `orderNumber` is stored in uppercase and is unique (`oc-7` and `OC-7` are the same order).
+- Amounts are whole Colombian pesos. `storageSlot` is optional (max 20 characters).
+
+### `GET /panel/orders?q=&status=`
+
+- `q` (optional): matches order number, patient name or phone, ignoring case and accents.
+  A phone written with spaces or dashes is matched by its digits.
+- `status` (optional): `READY` or `DELIVERED`.
+- Newest arrival first. No results → `200 []`.
+
+### `POST /panel/orders/arrivals`
+
+The "Finish" button of the daily sheet. All or nothing: if one order fails, none is saved.
+
+```json
+// request
+{ "orders": [
+  { "orderNumber": "OC-8", "laboratory": "Lab X", "saleDate": "2026-11-28", "patientName": "...",
+    "phone": "...", "lensType": "...", "cost": 1000, "price": 3000, "storageSlot": "5" }
+] }
+// 200
+{ "received": 1 }
+```
+
+Errors carry `details.index` (0-based position in `orders`) and, when known, `details.orderNumber`:
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `DUPLICATE_ORDER_NUMBER` | Number repeated in the batch or already registered |
+| 422 | `EMPTY_BATCH` / `BATCH_TOO_LARGE` | No orders, or more than 200 |
+| 422 | `INVALID_ORDER_NUMBER` | Missing or longer than 40 characters |
+| 422 | `INVALID_LABORATORY` / `INVALID_LENS_TYPE` | Missing or longer than 120 characters |
+| 422 | `INVALID_PATIENT_NAME` | Missing or longer than 200 characters |
+| 422 | `INVALID_SALE_DATE` | Missing or in the future |
+| 422 | `INVALID_PHONE` | Not a valid phone number |
+| 422 | `INVALID_AMOUNT` | Cost or price not a whole number ≥ 0 (`details.field` says which) |
+| 422 | `INVALID_STORAGE_SLOT` | Longer than 20 characters |
+
+### `PATCH /panel/orders/{id}`
+
+```json
+{ "status": "DELIVERED" }   // or { "storageSlot": "7" }; both together are allowed
+```
+
+- Only `status` and `storageSlot` are accepted; any other field → `422 FIELD_NOT_EDITABLE` (`details.field`).
+- `READY → DELIVERED` records who delivered it and when. Sending the current status again is a no-op.
+- `DELIVERED → READY` → `422 INVALID_STATUS_TRANSITION`.
+- Unknown status → `422 INVALID_STATUS`. Unknown id → `404 ORDER_NOT_FOUND`.
+- `200` with the updated order.

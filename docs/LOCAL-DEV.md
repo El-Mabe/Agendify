@@ -36,7 +36,20 @@ On start, Flyway creates every table (`V1` to `V7`). The `local` profile also:
 - turns WhatsApp reminders off (`REMINDER_ENABLED=true` to turn them on);
 - leaves Google Sheets off unless `GOOGLE_SHEETS_ENABLED=true`.
 
-## 3. Try it
+## 3. Load sample data (optional)
+
+`scripts/seed-local.sql` fills the tables with about 10 fake records each (panel users, appointments,
+events, patients, lab orders, holidays). Dates are relative to the day you run it, and it can be run
+again at any time: it first deletes what it created before.
+
+```bash
+docker exec -i mediagenda-postgres psql -U mediagenda -d mediagenda < scripts/seed-local.sql
+```
+
+Or open the file in DBeaver and run it as a script (Alt+X). Panel users created (password `panel12345`):
+`doctor.a` (DOCTOR, office A), `doctor.b` (DOCTOR, office B), `reception` (RECEPTIONIST), `orders` (ORDER_MANAGER).
+
+## 4. Try it
 
 ```bash
 TOKEN=$(curl -s localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \

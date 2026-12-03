@@ -20,3 +20,17 @@ google:
     credentials-path: ${GOOGLE_SHEETS_CREDENTIALS_PATH:C:/Github/mediagenda-bot/secrets/mediagenda-504015-90a7963d6cc7.json}
     holidays-sheet: Festivos
     information-sheet: Informacion
+
+# Valores solo para desarrollo local. Nunca usar estas claves en Railway.
+reminder:
+  # Apagado para no enviar WhatsApp reales desde local; actívalo con REMINDER_ENABLED=true.
+  enabled: ${REMINDER_ENABLED:false}
+
+panel:
+  jwt:
+    secret: ${PANEL_JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+  bootstrap-admin:
+    username: ${PANEL_ADMIN_USERNAME:admin}
+    password: ${PANEL_ADMIN_PASSWORD:admin12345}
+  rate-limit:
+    use-forwarded-for: false

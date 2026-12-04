@@ -165,12 +165,17 @@ public class ScheduleBlockAdminController {
         ));
     }
 
-    /** Fechas u horas mal escritas (ej. "2026-13-01", "8am") son error del cliente, no 500. */
+    /**
+     * JSON ilegible o fechas/horas mal escritas (ej. "2026-13-01", "8am") son error del
+     * cliente, no 500. También cubre texto que no llega en UTF-8 (pasa con tildes al usar
+     * curl desde Git Bash en Windows).
+     */
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ResponseEntity<ConflictResponse> handleMalformed(Exception exception) {
         return ResponseEntity.badRequest().body(new ConflictResponse(
                 "BAD_REQUEST",
-                "Formato inválido. Fechas: yyyy-MM-dd. Horas: HH:mm.",
+                "Solicitud ilegible. Revisa que el JSON sea válido y esté en UTF-8, "
+                        + "con fechas yyyy-MM-dd y horas HH:mm.",
                 List.of()
         ));
     }

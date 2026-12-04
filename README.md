@@ -352,6 +352,9 @@ Reglas:
 - Si un consultorio queda bloqueado y el otro no, el bot sigue ofreciendo esa hora con el otro.
 - Si ya hay citas dentro del bloqueo, responde `409` con la lista de citas (`conflicts`) y no guarda nada:
   primero hay que mover o cancelar esas citas.
+- El cuerpo debe ir en UTF-8. Desde Git Bash en Windows, un `reason` con tildes escrito
+  directo en `-d '...'` llega mal codificado y responde `400`; guarda el JSON en un archivo
+  UTF-8 y envíalo con `--data-binary @archivo.json`, o usa Postman.
 
 ```bash
 # Día completo, ambos consultorios

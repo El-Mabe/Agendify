@@ -75,4 +75,12 @@ public class JpaLabOrderRepository implements LabOrderRepository {
         entity.applyMutableFields(order);
         return springData.saveAndFlush(entity).toDomain();
     }
+
+    @Override
+    public List<LabOrder> findReadyArrivedSince(LocalDate from) {
+        return springData.findByStatusAndArrivalDateGreaterThanEqualOrderByArrivalDateAsc(LabOrderStatus.READY, from)
+                .stream()
+                .map(LabOrderJpaEntity::toDomain)
+                .toList();
+    }
 }

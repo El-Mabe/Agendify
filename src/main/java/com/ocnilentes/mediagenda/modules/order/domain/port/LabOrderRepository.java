@@ -32,4 +32,9 @@ public interface LabOrderRepository {
     List<LabOrder> insertAll(List<LabOrder> orders);
 
     LabOrder update(LabOrder order);
+
+    /**
+     * Orders still waiting to be picked up that arrived on or after the given date.
+     */
+    List<LabOrder> findReadyArrivedSince(LocalDate from);
 }

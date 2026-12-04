@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.ocnilentes.mediagenda.bootstrap.MediAgendaApplication;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderNotification;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderNotificationStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import java.time.Instant;
@@ -49,6 +51,9 @@ class PostgresLabOrderRepositoryTest {
     @Autowired
     private SpringDataLabOrderRepository springData;
 
+    @Autowired
+    private JpaOrderNotificationRepository notifications;
+
     @BeforeEach
     void cleanDatabase() {
         springData.deleteAll();
@@ -89,6 +94,32 @@ class PostgresLabOrderRepositoryTest {
                 () -> repository.insertAll(List.of(order("OC-1", "Otra persona"))));
 
         assertEquals("DUPLICATE_ORDER_NUMBER", exception.getCode());
+    }
+
+    @Test
+    void findsOnlyReadyOrdersArrivedSinceDate() {
+        LabOrder order = repository.findByOrderNumber("OC-1").orElseThrow();
+        repository.update(order.delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1"));
+
+        assertEquals(List.of("OC-2"), repository.findReadyArrivedSince(ARRIVAL).stream()
+                .map(LabOrder::orderNumber).toList());
+        assertEquals(0, repository.findReadyArrivedSince(ARRIVAL.plusDays(1)).size());
+    }
+
+    @Test
+    void storesAndUpdatesNotifications() {
+        LabOrder order = repository.findByOrderNumber("OC-1").orElseThrow();
+        OrderNotification failed = notifications.save(new OrderNotification(null, order.id(), 0,
+                OrderNotificationStatus.FAILED, "573001112233", "orden_lista", 1, null, "Meta down", null));
+
+        notifications.save(new OrderNotification(failed.id(), order.id(), 0, OrderNotificationStatus.SENT,
+                "573001112233", "orden_lista", 2, "wamid.1", null, Instant.parse("2026-12-03T15:00:00Z")));
+
+        List<OrderNotification> stored = notifications.findByOrderIds(List.of(order.id()));
+        assertEquals(1, stored.size());
+        assertEquals(OrderNotificationStatus.SENT, stored.getFirst().status());
+        assertEquals(2, stored.getFirst().attempts());
+        assertEquals("wamid.1", stored.getFirst().metaMessageId());
     }
 
     private static LabOrder order(String number, String patient) {

@@ -18,6 +18,9 @@ tests are skipped and there are 2 errors). None of them comes from the panel end
 - Migrations `V5` to `V7` were verified on local Postgres 16 (2026-12-02). Check the Railway Postgres version.
 - Set `PANEL_JWT_SECRET`, `PANEL_ADMIN_USERNAME` and `PANEL_ADMIN_PASSWORD` in Railway.
 - Adapt `ocnilentes-web` to the English contract in `docs/PANEL-API-CONTRACT.md`.
+- Order notices: create and get approval for the `orden_lista` and `orden_recordatorio` templates in Meta
+  (see `docs/ORDER-NOTIFICATIONS.md`), then set `ORDER_NOTIFICATION_ENABLED=true`. Migration `V8` adds
+  `lab_order_notifications`.
 
 ## Later
 
@@ -25,4 +28,4 @@ tests are skipped and there are 2 errors). None of them comes from the panel end
   (`appointment_events` only stores the patient phone). Lab orders already store `created_by` and `delivered_by`.
 - Order search without a date range when searching by name or number (currently `from` is required).
 - Rate limit counters are in memory: fine for one instance, not shared across several.
-- WhatsApp "your order is ready" notice: listen to `LabOrdersArrivedEvent` with `@TransactionalEventListener`.
+- Show in the panel whether an order was notified (and a manual resend), using `lab_order_notifications`.

@@ -48,6 +48,9 @@ attendance-sync:
 follow-up:
   interval-months: 11
 
+order-notification:
+  enabled: false
+
 panel:
   jwt:
     secret: test-secret-for-panel-jwt-0123456789abcdef

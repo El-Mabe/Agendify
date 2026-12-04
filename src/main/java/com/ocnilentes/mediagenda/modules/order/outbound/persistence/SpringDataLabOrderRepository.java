@@ -45,4 +45,9 @@ public interface SpringDataLabOrderRepository extends JpaRepository<LabOrderJpaE
 
     @Query("select o.orderNumber from LabOrderJpaEntity o where o.orderNumber in :orderNumbers")
     List<String> findExistingOrderNumbers(@Param("orderNumbers") Collection<String> orderNumbers);
+
+    List<LabOrderJpaEntity> findByStatusAndArrivalDateGreaterThanEqualOrderByArrivalDateAsc(
+            LabOrderStatus status,
+            LocalDate from
+    );
 }

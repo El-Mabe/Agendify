@@ -44,31 +44,44 @@ WhatsApp Manager → Message templates → Create template:
   (discounts, offers) or the template is moved to Marketing.
 - Approval usually takes minutes to a day.
 
-### `orden_lista`, recommended option
+### `orden_lista`
 
-> Hola {{1}}, tus lentes de la orden {{2}} ya llegaron y están listos para recoger en Ocnilentes.
->
-> Te esperamos de lunes a sábado hasta las 6:00 p. m. Al llegar, indica tu número de orden.
+Header (text): `¡Tus lentes ya están listos!`
 
-Footer: `Mensaje automático. No es necesario responder.`
+Body:
 
-Shorter alternative:
+```
+Hola, {{1}} 😊 ¡Tenemos buenas noticias! Tu orden ya llegó y está lista para que pases por ella:
 
-> Hola {{1}}, ¡buenas noticias! Tu orden {{2}} ya está lista. Puedes pasar por ella a Ocnilentes de lunes a sábado hasta las 6:00 p. m.
+🧾 Orden: {{2}}
+📍 Lugar: Centro Comercial Petecuy, Local 119, Cra. 9 #15-35, Cali
+🕘 Horario: lunes a sábado, hasta las 6:00 p. m.
 
-### `orden_recordatorio`, recommended option
+Al llegar, muéstranos este mensaje o dinos tu número de orden. ¡Te esperamos! 👓
+```
 
-> Hola {{1}}, te recordamos que tus lentes de la orden {{2}} siguen esperándote en Ocnilentes.
->
-> Puedes recogerlos de lunes a sábado hasta las 6:00 p. m.
+Footer: `Mensaje automático, no es necesario responder.`
 
-Footer: `Mensaje automático. No es necesario responder.`
+### `orden_recordatorio` (day 3 and day 7)
 
-Alternative with a softer tone:
+Header (text): `Tus lentes te están esperando`
 
-> Hola {{1}}, tu orden {{2}} sigue disponible para recoger en Ocnilentes. Si ya pasaste por ella, ignora este mensaje.
+Body:
 
-The same reminder template is used on day 3 and on day 7.
+```
+Hola, {{1}} 👋 Te recordamos que tu orden sigue lista y guardada para ti en Ocnilentes:
+
+🧾 Orden: {{2}}
+📍 Lugar: Centro Comercial Petecuy, Local 119, Cra. 9 #15-35, Cali
+🕘 Horario: lunes a sábado, hasta las 6:00 p. m.
+
+Pasa por ellos cuando puedas y empieza a disfrutarlos. ¡Te esperamos! 😊
+```
+
+Footer: `Mensaje automático, no es necesario responder.`
+
+Notes: no emojis in the header; the opening hour of the store still has to be added if wanted
+(e.g. "de 9:00 a. m. a 6:00 p. m."). `{{1}}` is the capitalized first name (e.g. "María").
 
 ## If the patient replies
 

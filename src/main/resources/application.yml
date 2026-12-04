@@ -81,3 +81,7 @@ attendance-sync:
 
 follow-up:
   interval-months: ${FOLLOW_UP_INTERVAL_MONTHS:11}
+
+# Endpoint /api/v1/internal/schedule-blocks. Sin token => 503 (no queda abierto).
+schedule-admin:
+  token: ${SCHEDULE_ADMIN_TOKEN:}

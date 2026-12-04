@@ -47,3 +47,6 @@ attendance-sync:
 
 follow-up:
   interval-months: 11
+
+schedule-admin:
+  token: test-schedule-token

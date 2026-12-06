@@ -5,6 +5,8 @@ Source of truth for `ocnilentes-web`. It replaces the Spanish names in `ENDPOINT
 ## General rules
 
 - Base path: `/api/v1`. Auth: `Authorization: Bearer <token>`. Public: `POST /auth/login`, `/public/**`.
+- CORS: browsers may call `/api/v1/**` from the origins in `PANEL_CORS_ALLOWED_ORIGINS` (comma-separated,
+  default `https://ocnilentes.github.io`; the `local` profile adds `http://localhost:4200`). No cookies.
 - Roles: `SUPER_ADMIN`, `ADMIN`, `DOCTOR`, `RECEPTIONIST`, `ORDER_MANAGER`. `SUPER_ADMIN` can do everything an
   `ADMIN` can, and is the only role that manages admins.
 - Deactivating a user or changing their role invalidates their current token at once (`401 SESSION_INVALID`);

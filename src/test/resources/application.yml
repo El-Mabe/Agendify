@@ -56,6 +56,8 @@ panel:
     secret: test-secret-for-panel-jwt-0123456789abcdef
     ttl: 12h
     issuer: agendify
+  cors:
+    allowed-origins: https://ocnilentes.github.io
   rate-limit:
     use-forwarded-for: true
     public-lookup:

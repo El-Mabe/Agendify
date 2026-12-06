@@ -109,6 +109,9 @@ panel:
     username: ${PANEL_ADMIN_USERNAME:}
     password: ${PANEL_ADMIN_PASSWORD:}
     display-name: ${PANEL_ADMIN_DISPLAY_NAME:Administrator}
+  cors:
+    # Comma-separated browser origins allowed to call /api/v1 (the web panel on GitHub Pages).
+    allowed-origins: ${PANEL_CORS_ALLOWED_ORIGINS:https://ocnilentes.github.io}
   rate-limit:
     # Railway puts a proxy in front: the client IP is the last X-Forwarded-For entry.
     use-forwarded-for: ${RATE_LIMIT_USE_FORWARDED_FOR:true}

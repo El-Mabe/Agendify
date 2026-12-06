@@ -51,7 +51,9 @@ class LabOrderControllerTest {
     void registersSearchesAndDelivers() throws Exception {
         arrivals(order("T1-1", "Ana Pérez"), order("T1-2", "Luis Gómez"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.received").value(2));
+                .andExpect(jsonPath("$.received").value(2))
+                .andExpect(jsonPath("$.noticeStatus").value("DISABLED"))
+                .andExpect(jsonPath("$.noticesAt").doesNotExist());
 
         String body = mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "perez").header("Authorization", bearer("lo-manager")))
                 .andExpect(status().isOk())

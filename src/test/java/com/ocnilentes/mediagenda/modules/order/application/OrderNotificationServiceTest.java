@@ -24,9 +24,11 @@ import com.ocnilentes.mediagenda.shared.config.OrderNotificationProperties;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,6 +39,8 @@ class OrderNotificationServiceTest {
     // Jueves 2026-12-03, 10:00 en Bogotá.
     private static final Instant NOW = Instant.parse("2026-12-03T15:00:00Z");
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 3);
+    // Martes 2026-12-08, Inmaculada Concepción.
+    private static final Set<LocalDate> HOLIDAYS = Set.of(LocalDate.of(2026, 12, 8));
 
     private final LabOrderRepository orders = mock(LabOrderRepository.class);
     private final OrderNotificationRepository notifications = mock(OrderNotificationRepository.class);
@@ -77,10 +81,12 @@ class OrderNotificationServiceTest {
     void sendsNothingOutsideTheWindow() {
         givenOrderArrived(0);
 
-        // 14:00 en Bogotá: la ventana termina a las 14.
-        assertEquals("outside-window", service(true, Instant.parse("2026-12-03T19:00:00Z")).dispatchDue().reason());
+        // 17:00 en Bogotá: la ventana termina a las 17.
+        assertEquals("outside-window", service(true, Instant.parse("2026-12-03T22:00:00Z")).dispatchDue().reason());
         // Domingo 2026-12-06 a las 10:00.
         assertEquals("outside-window", service(true, Instant.parse("2026-12-06T15:00:00Z")).dispatchDue().reason());
+        // Festivo 2026-12-08 a las 10:00.
+        assertEquals("outside-window", service(true, Instant.parse("2026-12-08T15:00:00Z")).dispatchDue().reason());
         verify(whatsapp, never()).sendTemplate(anyString(), anyString(), anyString(), anyList());
     }
 
@@ -173,6 +179,42 @@ class OrderNotificationServiceTest {
     }
 
     @Test
+    void sendsUntilJustBeforeTheEndHour() {
+        givenOrderArrived(0);
+
+        // Jueves 16:59 en Bogotá.
+        assertEquals(1, service(true, Instant.parse("2026-12-03T21:59:00Z")).dispatchDue().sent());
+    }
+
+    @Test
+    void nextNoticesAreNowInsideTheWindow() {
+        assertEquals("SENDING", service(true, NOW).nextNotices().status());
+    }
+
+    @Test
+    void nextNoticesMoveToTheNextSendDay() {
+        // Domingo 10:00 → lunes 8:00.
+        assertScheduled("2026-12-06T15:00:00Z", LocalDateTime.of(2026, 12, 7, 8, 0));
+        // Sábado 17:30 → lunes 8:00.
+        assertScheduled("2026-12-05T22:30:00Z", LocalDateTime.of(2026, 12, 7, 8, 0));
+        // Lunes 17:30, el martes es festivo → miércoles 8:00.
+        assertScheduled("2026-12-07T22:30:00Z", LocalDateTime.of(2026, 12, 9, 8, 0));
+        // Jueves 6:00 → ese mismo día a las 8:00.
+        assertScheduled("2026-12-03T11:00:00Z", LocalDateTime.of(2026, 12, 3, 8, 0));
+    }
+
+    @Test
+    void nextNoticesWhenDisabled() {
+        assertEquals("DISABLED", service(false, NOW).nextNotices().status());
+    }
+
+    private void assertScheduled(String instant, LocalDateTime expected) {
+        OrderNotificationService.NoticeSchedule schedule = service(true, Instant.parse(instant)).nextNotices();
+        assertEquals("SCHEDULED", schedule.status());
+        assertEquals(expected, schedule.at());
+    }
+
+    @Test
     void firstNameIsCapitalized() {
         assertEquals("Ana", OrderNotificationService.firstName("  ana maría PÉREZ "));
         assertEquals("Ángela", OrderNotificationService.firstName("ÁNGELA"));
@@ -207,7 +249,8 @@ class OrderNotificationServiceTest {
 
     private OrderNotificationService service(boolean enabled, Instant now) {
         OrderNotificationProperties properties = new OrderNotificationProperties(
-                enabled, null, null, null, List.of(3, 7), 8, 14, null, 3);
-        return new OrderNotificationService(properties, orders, notifications, whatsapp, Clock.fixed(now, BOGOTA));
+                enabled, null, null, null, List.of(3, 7), 8, 17, null, 3);
+        return new OrderNotificationService(properties, orders, notifications, whatsapp, () -> HOLIDAYS,
+                Clock.fixed(now, BOGOTA));
     }
 }

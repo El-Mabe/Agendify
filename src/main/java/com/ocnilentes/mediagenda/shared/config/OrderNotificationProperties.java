@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * WhatsApp notices for lab orders: "order ready" and pickup reminders.
  *
  * @param reminderDays  days after arrival when each reminder is sent, in order (e.g. 3, 7)
- * @param windowEndHour exclusive: with 14, nothing is sent from 14:00 on
+ * @param windowEndHour exclusive: with 17, nothing is sent from 17:00 on
  * @param sendDays      days of the week when notices can be sent
  * @param maxAttempts   tries per notice when Meta fails
  */
@@ -42,7 +42,7 @@ public record OrderNotificationProperties(
             windowStartHour = 8;
         }
         if (windowEndHour <= windowStartHour || windowEndHour > 24) {
-            windowEndHour = 14;
+            windowEndHour = 17;
         }
         if (sendDays == null || sendDays.isEmpty()) {
             sendDays = Set.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,

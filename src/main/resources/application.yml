@@ -92,7 +92,7 @@ order-notification:
   reminder-days: ${ORDER_REMINDER_DAYS:3,7}
   window-start-hour: ${ORDER_NOTIFICATION_START_HOUR:8}
   # Exclusive: nothing is sent from this hour on.
-  window-end-hour: ${ORDER_NOTIFICATION_END_HOUR:14}
+  window-end-hour: ${ORDER_NOTIFICATION_END_HOUR:17}
   send-days: MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY
   max-attempts: 3
   cron: "0 */15 * * * *"

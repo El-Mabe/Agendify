@@ -32,5 +32,7 @@ panel:
   bootstrap-admin:
     username: ${PANEL_ADMIN_USERNAME:admin}
     password: ${PANEL_ADMIN_PASSWORD:admin12345}
+  cors:
+    allowed-origins: ${PANEL_CORS_ALLOWED_ORIGINS:https://ocnilentes.github.io,http://localhost:4200}
   rate-limit:
     use-forwarded-for: false

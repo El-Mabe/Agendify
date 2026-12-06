@@ -10,14 +10,19 @@
 
 Rules:
 
-- Only Monday to Saturday, 08:00 to 14:00 (Bogotá). A batch saved outside that window is notified at
-  08:00 on the next send day. Reminders that fall on a Sunday go out on Monday.
+- Only Monday to Saturday, 08:00 to 17:00 (Bogotá), and never on holidays (Colombian national holidays
+  plus the clinic's own closures in the Festivos tab). A batch saved outside that window is notified at
+  08:00 on the next send day. Reminders that fall on a Sunday or a holiday go out on the next send day.
 - Delivering the order (`DELIVERED`) stops every pending notice.
 - At most one message per order per day, and stages go in order.
 - If Meta fails, the notice is retried every 15 minutes, up to 3 attempts. A phone that is not a
   WhatsApp number is recorded as `SKIPPED` and never retried.
 - Every notice is stored in `lab_order_notifications` (status, attempts, Meta message id, error).
-- Holidays are not skipped (the notice only says the order is ready).
+- `POST /panel/orders/arrivals` answers `noticeStatus` (`SENDING`, `SCHEDULED` or `DISABLED`) and, when
+  scheduled, `noticesAt` (Bogotá local time, e.g. `2026-12-07T08:00:00`), so the panel can tell the order
+  manager when the patients will be notified.
+- At startup the log shows the configuration in effect (`Order notices enabled=... sendDays=... window=...`),
+  and a saved batch that is not notified right away logs why (disabled or outside the window).
 
 Both templates receive two parameters, in this order: `{{1}}` = patient first name, `{{2}}` = order number.
 **The templates must have exactly these two variables.**
@@ -31,7 +36,8 @@ Both templates receive two parameters, in this order: `{{1}}` = patient first na
 | `ORDER_REMINDER_TEMPLATE` | `orden_recordatorio` | Template name in Meta |
 | `ORDER_TEMPLATE_LANGUAGE` | `es_CO` | Language chosen when creating the templates |
 | `ORDER_REMINDER_DAYS` | `3,7` | Days after arrival for each reminder |
-| `ORDER_NOTIFICATION_START_HOUR` / `END_HOUR` | `8` / `14` | Send window (end hour exclusive) |
+| `ORDER_NOTIFICATION_START_HOUR` / `END_HOUR` | `8` / `17` | Send window (end hour exclusive) |
+| `ORDERNOTIFICATION_SENDDAYS` | Monday to Saturday | Only for testing: e.g. add `SUNDAY`. Remove afterwards |
 
 ## Creating the templates in Meta
 

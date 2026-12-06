@@ -1,5 +1,6 @@
 package com.ocnilentes.mediagenda.modules.order.application;
 
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderNotification;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderNotificationStatus;
@@ -10,6 +11,7 @@ import com.ocnilentes.mediagenda.modules.whatsapp.domain.port.WhatsappMessageCli
 import com.ocnilentes.mediagenda.shared.config.OrderNotificationProperties;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Comparator;
@@ -17,7 +19,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +31,8 @@ import org.springframework.stereotype.Service;
 /**
  * Sends the WhatsApp notices of lab orders: "order ready" right after arrival, then one reminder per
  * configured day (e.g. 3 and 7 days after arrival) while the order is not delivered.
- * Only inside the send window; what is missed is sent on the next run inside it.
+ * Only inside the send window (send days that are not holidays, between the start and end hour); what is
+ * missed is sent on the next run inside it.
  */
 @Service
 public class OrderNotificationService {
@@ -36,11 +41,15 @@ public class OrderNotificationService {
     private static final ZoneId CLINIC_ZONE = ZoneId.of("America/Bogota");
     // Margen para que las órdenes con recordatorios atrasados (p. ej. tras una caída) sigan entrando.
     private static final int LOOKBACK_EXTRA_DAYS = 30;
+    // Tope al buscar el próximo día de envío; con lunes a sábado nunca se acerca.
+    private static final int MAX_DAYS_AHEAD = 60;
 
     private final OrderNotificationProperties properties;
     private final LabOrderRepository orderRepository;
     private final OrderNotificationRepository notificationRepository;
     private final WhatsappMessageClient whatsappClient;
+    // Festivos de Colombia más los cierres propios de la pestaña Festivos.
+    private final Supplier<Set<LocalDate>> holidays;
     private final Clock clock;
     // Evita que el envío tras un lote y la tarea programada manden el mismo aviso a la vez (una sola instancia).
     private final ReentrantLock lock = new ReentrantLock();
@@ -50,9 +59,11 @@ public class OrderNotificationService {
             OrderNotificationProperties properties,
             LabOrderRepository orderRepository,
             OrderNotificationRepository notificationRepository,
-            WhatsappMessageClient whatsappClient
+            WhatsappMessageClient whatsappClient,
+            AppointmentRepository appointmentRepository
     ) {
-        this(properties, orderRepository, notificationRepository, whatsappClient, Clock.system(CLINIC_ZONE));
+        this(properties, orderRepository, notificationRepository, whatsappClient,
+                appointmentRepository::findHolidays, Clock.system(CLINIC_ZONE));
     }
 
     OrderNotificationService(
@@ -60,12 +71,14 @@ public class OrderNotificationService {
             LabOrderRepository orderRepository,
             OrderNotificationRepository notificationRepository,
             WhatsappMessageClient whatsappClient,
+            Supplier<Set<LocalDate>> holidays,
             Clock clock
     ) {
         this.properties = properties;
         this.orderRepository = orderRepository;
         this.notificationRepository = notificationRepository;
         this.whatsappClient = whatsappClient;
+        this.holidays = holidays;
         this.clock = clock;
     }
 
@@ -73,8 +86,8 @@ public class OrderNotificationService {
         if (!properties.enabled()) {
             return RunResult.skipped("disabled");
         }
-        ZonedDateTime now = ZonedDateTime.now(clock.withZone(CLINIC_ZONE));
-        if (!insideWindow(now)) {
+        ZonedDateTime now = now();
+        if (!insideWindow(now, holidays.get())) {
             return RunResult.skipped("outside-window");
         }
         lock.lock();
@@ -85,10 +98,40 @@ public class OrderNotificationService {
         }
     }
 
-    boolean insideWindow(ZonedDateTime now) {
-        return properties.sendDays().contains(now.getDayOfWeek())
+    /**
+     * When the notices of orders saved right now go out: {@link NoticeSchedule#sendingNow()} inside the
+     * window, otherwise the start of the next send day that is not a holiday.
+     */
+    public NoticeSchedule nextNotices() {
+        if (!properties.enabled()) {
+            return NoticeSchedule.disabled();
+        }
+        ZonedDateTime now = now();
+        Set<LocalDate> closed = holidays.get();
+        if (insideWindow(now, closed)) {
+            return NoticeSchedule.sendingNow();
+        }
+        LocalDate day = now.getHour() < properties.windowStartHour() ? now.toLocalDate() : now.toLocalDate().plusDays(1);
+        for (int i = 0; i < MAX_DAYS_AHEAD; i++, day = day.plusDays(1)) {
+            if (isSendDay(day, closed)) {
+                return NoticeSchedule.scheduled(day.atTime(properties.windowStartHour(), 0));
+            }
+        }
+        return NoticeSchedule.disabled();
+    }
+
+    boolean insideWindow(ZonedDateTime now, Set<LocalDate> closed) {
+        return isSendDay(now.toLocalDate(), closed)
                 && now.getHour() >= properties.windowStartHour()
                 && now.getHour() < properties.windowEndHour();
+    }
+
+    private boolean isSendDay(LocalDate day, Set<LocalDate> closed) {
+        return properties.sendDays().contains(day.getDayOfWeek()) && !closed.contains(day);
+    }
+
+    private ZonedDateTime now() {
+        return ZonedDateTime.now(clock.withZone(CLINIC_ZONE));
     }
 
     private RunResult dispatch(LocalDate today) {
@@ -189,6 +232,21 @@ public class OrderNotificationService {
             return "cliente";
         }
         return first.substring(0, 1).toUpperCase(Locale.ROOT) + first.substring(1).toLowerCase(Locale.ROOT);
+    }
+
+    /** {@code status}: SENDING (now), SCHEDULED (at {@code at}, Bogotá time) or DISABLED. */
+    public record NoticeSchedule(String status, LocalDateTime at) {
+        static NoticeSchedule sendingNow() {
+            return new NoticeSchedule("SENDING", null);
+        }
+
+        static NoticeSchedule scheduled(LocalDateTime at) {
+            return new NoticeSchedule("SCHEDULED", at);
+        }
+
+        static NoticeSchedule disabled() {
+            return new NoticeSchedule("DISABLED", null);
+        }
     }
 
     public record RunResult(boolean ran, String reason, int sent, int failed, int skipped) {

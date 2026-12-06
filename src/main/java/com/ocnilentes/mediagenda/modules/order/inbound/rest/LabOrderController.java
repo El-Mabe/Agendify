@@ -2,6 +2,7 @@ package com.ocnilentes.mediagenda.modules.order.inbound.rest;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ocnilentes.mediagenda.modules.order.application.LabOrderService;
+import com.ocnilentes.mediagenda.modules.order.application.OrderNotificationService;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
@@ -9,6 +10,7 @@ import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import com.ocnilentes.mediagenda.shared.exception.PanelApi;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,9 +38,11 @@ public class LabOrderController {
     private static final Set<String> EDITABLE_FIELDS = Set.of(STATUS, STORAGE_SLOT);
 
     private final LabOrderService service;
+    private final OrderNotificationService notificationService;
 
-    public LabOrderController(LabOrderService service) {
+    public LabOrderController(LabOrderService service, OrderNotificationService notificationService) {
         this.service = service;
+        this.notificationService = notificationService;
     }
 
     @GetMapping
@@ -67,7 +71,8 @@ public class LabOrderController {
             @RequestBody ArrivalsRequest request
     ) {
         List<LabOrder> saved = service.registerArrivals(request.orders(), jwt.getSubject());
-        return new ArrivalsResponse(saved.size());
+        OrderNotificationService.NoticeSchedule notices = notificationService.nextNotices();
+        return new ArrivalsResponse(saved.size(), notices.status(), notices.at());
     }
 
     @PatchMapping("/{id}")
@@ -106,7 +111,12 @@ public class LabOrderController {
     public record ArrivalsRequest(List<LabOrderService.NewOrder> orders) {
     }
 
-    public record ArrivalsResponse(int received) {
+    /**
+     * {@code noticeStatus}: SENDING (WhatsApp notices go out now), SCHEDULED (at {@code noticesAt}, Bogotá
+     * time: Sunday, holiday or after hours) or DISABLED.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ArrivalsResponse(int received, String noticeStatus, LocalDateTime noticesAt) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

@@ -2,15 +2,17 @@ package com.ocnilentes.mediagenda.modules.appointment.outbound.persistence;
 
 import com.ocnilentes.mediagenda.modules.appointment.domain.exception.AppointmentException;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Appointment;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ColombianHolidays;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
@@ -117,9 +119,14 @@ public class JpaAppointmentRepository implements AppointmentRepository {
 
     @Override
     public Set<LocalDate> findHolidays() {
-        return holidayRepository.findAll().stream()
+        // Festivos nacionales calculados + cierres propios cargados en la pestaña Festivos.
+        Set<LocalDate> holidays = new HashSet<>(
+                ColombianHolidays.around(LocalDate.now(ZoneId.of("America/Bogota")))
+        );
+        holidayRepository.findAll().stream()
                 .map(ClinicHolidayJpaEntity::getDate)
-                .collect(Collectors.toUnmodifiableSet());
+                .forEach(holidays::add);
+        return Set.copyOf(holidays);
     }
 
     public Appointment upsertFromSheet(

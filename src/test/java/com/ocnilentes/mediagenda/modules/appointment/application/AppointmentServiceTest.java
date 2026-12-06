@@ -13,6 +13,7 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.exception.Appointmen
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Appointment;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.AppointmentEventType;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.AttendanceStatus;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ColombianHolidays;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryAppointmentRepository;
 import java.time.DayOfWeek;
@@ -117,6 +118,26 @@ class AppointmentServiceTest {
     }
 
     @Test
+    void shouldNotOfferColombianHolidays() {
+        LocalDate today = LocalDate.now(ZONE);
+        for (LocalDate date : appointmentService.listAvailableDates()) {
+            assertFalse(ColombianHolidays.isHoliday(date), "Holiday offered: " + date);
+        }
+        LocalDate holiday = ColombianHolidays.forYear(today.getYear() + 1).iterator().next();
+        assertTrue(appointmentService.listAvailableTimes(holiday).isEmpty());
+        assertThrows(
+                AppointmentException.class,
+                () -> appointmentService.schedule(
+                        "573043370408",
+                        "Julian",
+                        "1234567890",
+                        holiday,
+                        LocalTime.of(10, 0)
+                )
+        );
+    }
+
+    @Test
     void shouldRejectSameDayBooking() {
         LocalDate today = LocalDate.now(ZONE);
         assertThrows(
@@ -204,7 +225,7 @@ class AppointmentServiceTest {
     @Test
     void saturdayDoesNotOfferNoonSlotsInConsultorioB() {
         LocalDate saturday = LocalDate.now(ZONE).plusDays(1);
-        while (saturday.getDayOfWeek() != DayOfWeek.SATURDAY) {
+        while (saturday.getDayOfWeek() != DayOfWeek.SATURDAY || ColombianHolidays.isHoliday(saturday)) {
             saturday = saturday.plusDays(1);
         }
         List<LocalTime> times = appointmentService.listAvailableTimes(saturday);
@@ -221,7 +242,7 @@ class AppointmentServiceTest {
 
     private LocalDate nextWeekday(LocalDate start) {
         LocalDate date = start;
-        while (date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+        while (date.getDayOfWeek() == DayOfWeek.SUNDAY || ColombianHolidays.isHoliday(date)) {
             date = date.plusDays(1);
         }
         return date;

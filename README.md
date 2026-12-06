@@ -97,6 +97,7 @@ Perfil `local` (`application-local.yml`):
 | `GOOGLE_SHEETS_ENABLED` | `true` para usar Sheets; `false` usa memoria |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | ID del spreadsheet de agenda |
 | `GOOGLE_SHEETS_CREDENTIALS_PATH` | Ruta al JSON de la service account |
+| `SCHEDULE_ADMIN_TOKEN` | Token del endpoint de bloqueos de agenda. Sin él, el endpoint responde 503 |
 
 Perfiles disponibles: `local`, `dev`, `prod`.
 
@@ -320,6 +321,57 @@ $env:GOOGLE_SHEETS_CREDENTIALS_PATH="C:\ruta\google-service-account.json"
 ```
 
 Sin Sheets (`enabled=false`) el flujo corre en memoria.
+
+## Bloqueos de agenda (días y horarios)
+
+Recepción puede bloquear un día completo o un rango de horas para que el bot no los
+ofrezca. Los bloqueos viven en PostgreSQL (`schedule_blocks`), **no** se escriben en
+Google Sheets y son independientes de la pestaña "Festivos".
+
+Todas las llamadas llevan el header `X-Schedule-Admin-Token: <SCHEDULE_ADMIN_TOKEN>`.
+Sin token configurado en el servidor la respuesta es `503`; con token incorrecto, `401`.
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `POST` | `/api/v1/internal/schedule-blocks` | Crea bloqueo(s). Responde `201` con la lista creada |
+| `GET` | `/api/v1/internal/schedule-blocks?from=yyyy-MM-dd&to=yyyy-MM-dd` | Lista bloqueos (por defecto: hoy + 60 días; máximo 366) |
+| `DELETE` | `/api/v1/internal/schedule-blocks/{id}` | Quita un bloqueo (`204`, o `404` si no existe) |
+
+Cuerpo del `POST`:
+
+| Campo | Obligatorio | Descripción |
+|-------|-------------|-------------|
+| `date` | Sí | Primer día (`yyyy-MM-dd`). No puede ser pasado |
+| `endDate` | No | Último día del rango (incluido). Se crea un bloqueo por día, sin domingos. Máximo 92 días |
+| `startTime` / `endTime` | No | Rango de horas `HH:mm` (en punto, `:20` o `:40`). `endTime` no se incluye. Sin ellos se bloquea el día completo |
+| `consultorio` | No | `A`, `B` o `AMBOS` (por defecto) |
+| `reason` | No | Motivo, máximo 200 caracteres |
+
+Reglas:
+
+- Si un consultorio queda bloqueado y el otro no, el bot sigue ofreciendo esa hora con el otro.
+- Si ya hay citas dentro del bloqueo, responde `409` con la lista de citas (`conflicts`) y no guarda nada:
+  primero hay que mover o cancelar esas citas.
+- El cuerpo debe ir en UTF-8. Desde Git Bash en Windows, un `reason` con tildes escrito
+  directo en `-d '...'` llega mal codificado y responde `400`; guarda el JSON en un archivo
+  UTF-8 y envíalo con `--data-binary @archivo.json`, o usa Postman.
+
+```bash
+# Día completo, ambos consultorios
+curl -X POST "$URL/api/v1/internal/schedule-blocks" \
+  -H "X-Schedule-Admin-Token: $SCHEDULE_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-24","reason":"Cierre por fiestas"}'
+
+# Consultorio B de 10:00 a 12:00 (la última hora bloqueada es 11:40)
+curl -X POST "$URL/api/v1/internal/schedule-blocks" \
+  -H "X-Schedule-Admin-Token: $SCHEDULE_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-10","startTime":"10:00","endTime":"12:00","consultorio":"B","reason":"Reunión"}'
+
+# Vacaciones de la doctora A
+curl -X POST "$URL/api/v1/internal/schedule-blocks" \
+  -H "X-Schedule-Admin-Token: $SCHEDULE_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"date":"2027-01-04","endDate":"2027-01-15","consultorio":"A","reason":"Vacaciones"}'
+```
 
 ## Contrato de convivencia (agenda visual)
 

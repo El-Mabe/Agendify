@@ -118,3 +118,7 @@ panel:
     login:
       max-requests: ${LOGIN_MAX_ATTEMPTS:10}
       window: ${LOGIN_WINDOW:1m}
+
+# Endpoint /api/v1/internal/schedule-blocks. Sin token => 503 (no queda abierto).
+schedule-admin:
+  token: ${SCHEDULE_ADMIN_TOKEN:}

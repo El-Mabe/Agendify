@@ -15,12 +15,16 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.AppointmentEve
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.AttendanceStatus;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ColombianHolidays;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryAppointmentRepository;
+import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryScheduleBlockRepository;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,18 +40,93 @@ class AppointmentServiceTest {
     private InMemoryAppointmentRepository repository;
     private AppointmentEventService appointmentEventService;
     private AppointmentSheetSyncService appointmentSheetSyncService;
+    private InMemoryScheduleBlockRepository blockRepository;
     private AppointmentService appointmentService;
 
     @BeforeEach
     void setUp() {
         repository = new InMemoryAppointmentRepository();
+        blockRepository = new InMemoryScheduleBlockRepository();
         appointmentEventService = mock(AppointmentEventService.class);
         appointmentSheetSyncService = mock(AppointmentSheetSyncService.class);
         appointmentService = new AppointmentService(
                 repository,
                 appointmentEventService,
-                appointmentSheetSyncService
+                appointmentSheetSyncService,
+                blockRepository
         );
+    }
+
+    private void block(LocalDate date, LocalTime start, LocalTime end, Consultorio consultorio) {
+        blockRepository.saveAll(List.of(new ScheduleBlock(
+                UUID.randomUUID().toString(), date, start, end, consultorio, "test", Instant.now()
+        )));
+    }
+
+    @Test
+    void fullDayBlockForBothConsultoriosHidesTheDate() {
+        LocalDate date = nextWeekday(LocalDate.now(ZONE).plusDays(1));
+        assertTrue(appointmentService.listAvailableDates().contains(date));
+
+        block(date, null, null, null);
+
+        assertFalse(appointmentService.listAvailableDates().contains(date));
+        assertTrue(appointmentService.listAvailableTimes(date).isEmpty());
+    }
+
+    @Test
+    void fullDayBlockForOneConsultorioKeepsTheOther() {
+        LocalDate date = nextMondayToFriday(LocalDate.now(ZONE).plusDays(1));
+        block(date, null, null, Consultorio.A);
+
+        List<LocalTime> times = appointmentService.listAvailableTimes(date);
+        // 08:00 solo lo ofrece A entre semana; 17:40 solo B.
+        assertFalse(times.contains(LocalTime.of(8, 0)));
+        assertTrue(times.contains(LocalTime.of(17, 40)));
+        assertTrue(appointmentService.listAvailableDates().contains(date));
+    }
+
+    @Test
+    void timeRangeBlockHidesOnlyThoseSlotsAndEndIsExclusive() {
+        LocalDate date = nextMondayToFriday(LocalDate.now(ZONE).plusDays(1));
+        block(date, LocalTime.of(10, 0), LocalTime.of(11, 0), null);
+
+        List<LocalTime> times = appointmentService.listAvailableTimes(date);
+        assertFalse(times.contains(LocalTime.of(10, 0)));
+        assertFalse(times.contains(LocalTime.of(10, 20)));
+        assertFalse(times.contains(LocalTime.of(10, 40)));
+        assertTrue(times.contains(LocalTime.of(9, 40)));
+        assertTrue(times.contains(LocalTime.of(11, 0)));
+    }
+
+    @Test
+    void scheduleRejectsBlockedTime() {
+        LocalDate date = nextMondayToFriday(LocalDate.now(ZONE).plusDays(1));
+        block(date, LocalTime.of(10, 0), LocalTime.of(10, 20), null);
+
+        assertThrows(AppointmentException.class, () -> appointmentService.schedule(
+                "573000000001", "Paciente Uno", "1001001001", date, LocalTime.of(10, 0)
+        ));
+    }
+
+    @Test
+    void scheduleNeverAssignsBlockedConsultorio() {
+        LocalDate date = nextMondayToFriday(LocalDate.now(ZONE).plusDays(1));
+        // 10:00 lo ofrecen A y B; sin bloqueo el primero va a A.
+        block(date, LocalTime.of(10, 0), LocalTime.of(10, 20), Consultorio.A);
+
+        Appointment appointment = appointmentService.schedule(
+                "573000000001", "Paciente Uno", "1001001001", date, LocalTime.of(10, 0)
+        );
+        assertEquals(Consultorio.B, appointment.consultorio());
+    }
+
+    private LocalDate nextMondayToFriday(LocalDate start) {
+        LocalDate date = start;
+        while (date.getDayOfWeek() == DayOfWeek.SATURDAY || date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            date = date.plusDays(1);
+        }
+        return date;
     }
 
     @Test

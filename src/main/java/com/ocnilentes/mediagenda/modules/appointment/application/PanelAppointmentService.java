@@ -8,6 +8,7 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.PanelAppointment;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.PanelAppointmentRepository;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
 import com.ocnilentes.mediagenda.modules.patient.application.CedulaValidator;
 import com.ocnilentes.mediagenda.modules.patient.application.PatientNameValidator;
 import com.ocnilentes.mediagenda.modules.patient.domain.exception.PatientException;
@@ -40,6 +41,7 @@ public class PanelAppointmentService {
     private final AppointmentRepository appointmentRepository;
     private final AppointmentEventService eventService;
     private final AppointmentSheetSyncService sheetSyncService;
+    private final ScheduleBlockRepository scheduleBlockRepository;
     private final Clock clock;
 
     @Autowired
@@ -47,9 +49,17 @@ public class PanelAppointmentService {
             PanelAppointmentRepository panelRepository,
             AppointmentRepository appointmentRepository,
             AppointmentEventService eventService,
-            AppointmentSheetSyncService sheetSyncService
+            AppointmentSheetSyncService sheetSyncService,
+            ScheduleBlockRepository scheduleBlockRepository
     ) {
-        this(panelRepository, appointmentRepository, eventService, sheetSyncService, Clock.system(CLINIC_ZONE));
+        this(
+                panelRepository,
+                appointmentRepository,
+                eventService,
+                sheetSyncService,
+                scheduleBlockRepository,
+                Clock.system(CLINIC_ZONE)
+        );
     }
 
     PanelAppointmentService(
@@ -57,12 +67,14 @@ public class PanelAppointmentService {
             AppointmentRepository appointmentRepository,
             AppointmentEventService eventService,
             AppointmentSheetSyncService sheetSyncService,
+            ScheduleBlockRepository scheduleBlockRepository,
             Clock clock
     ) {
         this.panelRepository = panelRepository;
         this.appointmentRepository = appointmentRepository;
         this.eventService = eventService;
         this.sheetSyncService = sheetSyncService;
+        this.scheduleBlockRepository = scheduleBlockRepository;
         this.clock = clock;
     }
 
@@ -101,7 +113,7 @@ public class PanelAppointmentService {
         if (!isBookableSlot(command.date(), command.time(), command.office())) {
             throw ApiException.unprocessable(
                     "SLOT_UNAVAILABLE",
-                    "That time slot is not part of the schedule (lunch, Sunday, holiday or outside hours)."
+                    "That time slot is not available (lunch, Sunday, holiday, blocked or outside hours)."
             );
         }
         if (appointmentRepository.existsSlot(command.date(), command.time(), command.office())) {
@@ -171,7 +183,11 @@ public class PanelAppointmentService {
         if (date.getDayOfWeek() == DayOfWeek.SUNDAY || appointmentRepository.findHolidays().contains(date)) {
             return false;
         }
-        return ClinicSchedule.offers(office, date, time);
+        if (!ClinicSchedule.offers(office, date, time)) {
+            return false;
+        }
+        return scheduleBlockRepository.findBetween(date, date).stream()
+                .noneMatch(block -> block.blocks(office, date, time));
     }
 
     private void ensureNoOtherAppointmentThatDay(String cedula, LocalDate date, String excludedId) {

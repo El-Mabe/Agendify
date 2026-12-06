@@ -75,7 +75,7 @@ Roles: ADMIN, RECEPTIONIST. Today and future dates are allowed (only the WhatsAp
 | Status | Code | When |
 |---|---|---|
 | 409 | `SLOT_TAKEN` | Date, time and office already booked |
-| 422 | `SLOT_UNAVAILABLE` | Lunch, Sunday, holiday or outside office hours |
+| 422 | `SLOT_UNAVAILABLE` | Lunch, Sunday, holiday, schedule block or outside office hours |
 | 422 | `PAST_DATE` | Date before today |
 | 422 | `DUPLICATE_PATIENT_DAY` | Same document number already has an appointment that day |
 | 422 | `INVALID_PATIENT_NAME` | Empty, not letters/spaces, or longer than 40 characters |

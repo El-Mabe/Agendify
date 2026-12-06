@@ -14,14 +14,17 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.Appointment;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.AppointmentOrigin;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.PanelAppointment;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.PanelAppointmentRepository;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +45,7 @@ class PanelAppointmentServiceTest {
     private final AppointmentRepository appointmentRepository = mock(AppointmentRepository.class);
     private final AppointmentEventService eventService = mock(AppointmentEventService.class);
     private final AppointmentSheetSyncService sheetSyncService = mock(AppointmentSheetSyncService.class);
+    private final ScheduleBlockRepository scheduleBlockRepository = mock(ScheduleBlockRepository.class);
     private PanelAppointmentService service;
 
     @BeforeEach
@@ -51,6 +55,7 @@ class PanelAppointmentServiceTest {
                 appointmentRepository,
                 eventService,
                 sheetSyncService,
+                scheduleBlockRepository,
                 CLOCK
         );
         when(appointmentRepository.findHolidays()).thenReturn(Set.of());
@@ -89,6 +94,22 @@ class PanelAppointmentServiceTest {
         when(appointmentRepository.findHolidays()).thenReturn(Set.of(TODAY.plusDays(6)));
         assertEquals("SLOT_UNAVAILABLE", assertThrows(ApiException.class,
                 () -> service.create(command(TODAY.plusDays(6), LocalTime.of(8, 0), null))).getCode());
+    }
+
+    @Test
+    void rejectsBlockedSlots() {
+        LocalDate day = TODAY.plusDays(1);
+        when(scheduleBlockRepository.findBetween(day, day)).thenReturn(List.of(new ScheduleBlock(
+                "b-1", day, LocalTime.of(8, 0), LocalTime.of(9, 0), Consultorio.A, "Training", Instant.now()
+        )));
+
+        assertEquals("SLOT_UNAVAILABLE", assertThrows(ApiException.class,
+                () -> service.create(command(day, LocalTime.of(8, 20), null))).getCode());
+        verify(panelRepository, never()).createManual(any(), any());
+
+        // Outside the blocked range the slot is still bookable.
+        PanelAppointment created = service.create(command(day, LocalTime.of(9, 0), null));
+        assertEquals(LocalTime.of(9, 0), created.appointment().time());
     }
 
     @Test

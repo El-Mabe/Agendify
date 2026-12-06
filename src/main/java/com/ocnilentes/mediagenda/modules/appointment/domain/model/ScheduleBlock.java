@@ -8,6 +8,8 @@ import java.util.Objects;
 /**
  * Bloqueo de agenda: un día completo o un rango de horas [startTime, endTime),
  * para un consultorio o para ambos (consultorio == null).
+ *
+ * @param createdBy id del usuario del panel que lo creó; null en bloqueos anteriores al panel.
  */
 public record ScheduleBlock(
         String id,
@@ -16,8 +18,21 @@ public record ScheduleBlock(
         LocalTime endTime,
         Consultorio consultorio,
         String reason,
-        Instant createdAt
+        Instant createdAt,
+        String createdBy
 ) {
+
+    public ScheduleBlock(
+            String id,
+            LocalDate date,
+            LocalTime startTime,
+            LocalTime endTime,
+            Consultorio consultorio,
+            String reason,
+            Instant createdAt
+    ) {
+        this(id, date, startTime, endTime, consultorio, reason, createdAt, null);
+    }
 
     public ScheduleBlock {
         Objects.requireNonNull(id, "id");

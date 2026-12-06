@@ -73,6 +73,11 @@ public class SecurityConfig {
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "ORDER_MANAGER")
                         .requestMatchers("/api/v1/panel/users", "/api/v1/panel/users/**")
                         .hasAnyRole("SUPER_ADMIN", "ADMIN")
+                        // La doctora ve los bloqueos (de su consultorio); crear y quitar es de recepción y admins.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/panel/schedule-blocks", "/api/v1/panel/schedule-blocks/**")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST", "DOCTOR")
+                        .requestMatchers("/api/v1/panel/schedule-blocks", "/api/v1/panel/schedule-blocks/**")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .bearerTokenResolver(panelBearerTokenResolver())

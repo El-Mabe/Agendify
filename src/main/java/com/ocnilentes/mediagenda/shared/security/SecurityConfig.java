@@ -1,6 +1,7 @@
 package com.ocnilentes.mediagenda.shared.security;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.ocnilentes.mediagenda.modules.auth.domain.port.PanelUserRepository;
 import com.ocnilentes.mediagenda.shared.config.PanelProperties;
 import java.time.Clock;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -18,8 +19,6 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -39,7 +38,10 @@ public class SecurityConfig {
      */
     @Bean
     @Order(1)
-    SecurityFilterChain panelSecurityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain panelSecurityFilterChain(
+            HttpSecurity http,
+            PanelUserRepository userRepository
+    ) throws Exception {
         AuthenticationEntryPoint entryPoint = (request, response, exception) ->
                 SecurityErrorWriter.unauthorized(request, response);
         AccessDeniedHandler deniedHandler = (request, response, exception) ->
@@ -56,15 +58,18 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, LOGIN_ROUTE).permitAll()
                         .requestMatchers(PUBLIC_PREFIX + "**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/panel/appointments", "/api/v1/panel/appointments/**")
-                        .hasAnyRole("ADMIN", "RECEPTIONIST", "DOCTOR")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST", "DOCTOR")
                         .requestMatchers("/api/v1/panel/appointments", "/api/v1/panel/appointments/**")
-                        .hasAnyRole("ADMIN", "RECEPTIONIST")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
                         .requestMatchers("/api/v1/panel/orders", "/api/v1/panel/orders/**")
-                        .hasAnyRole("ADMIN", "ORDER_MANAGER")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "ORDER_MANAGER")
+                        .requestMatchers("/api/v1/panel/users", "/api/v1/panel/users/**")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .bearerTokenResolver(panelBearerTokenResolver())
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(
+                                new PanelJwtAuthenticationConverter(userRepository)))
                         .authenticationEntryPoint(entryPoint)
                         .accessDeniedHandler(deniedHandler))
                 .exceptionHandling(exceptions -> exceptions
@@ -137,14 +142,6 @@ public class SecurityConfig {
         return decoder;
     }
 
-    private JwtAuthenticationConverter jwtAuthenticationConverter() {
-        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
-        authorities.setAuthoritiesClaimName(ROLE_CLAIM);
-        authorities.setAuthorityPrefix("ROLE_");
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(authorities);
-        return converter;
-    }
 
     // El front puede mandar un token vencido al login o a la consulta pública; ahí se ignora para no responder 401.
     private BearerTokenResolver panelBearerTokenResolver() {

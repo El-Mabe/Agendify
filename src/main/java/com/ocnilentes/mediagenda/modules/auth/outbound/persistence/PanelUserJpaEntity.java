@@ -74,6 +74,16 @@ public class PanelUserJpaEntity {
         return entity;
     }
 
+    PanelUserJpaEntity apply(PanelUser user) {
+        username = user.username();
+        passwordHash = user.passwordHash();
+        displayName = user.displayName();
+        role = user.role();
+        consultorio = user.consultorio();
+        active = user.active();
+        return this;
+    }
+
     PanelUser toDomain() {
         return new PanelUser(
                 id, username, passwordHash, displayName, role, consultorio, active

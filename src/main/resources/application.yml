@@ -104,7 +104,8 @@ panel:
     ttl: ${PANEL_JWT_TTL:12h}
     issuer: agendify
   bootstrap-admin:
-    # Creates the initial ADMIN if it does not exist. Never changes an existing user's password.
+    # Creates the initial SUPER_ADMIN (or promotes this user while no super admin exists).
+    # Never changes an existing user's password.
     username: ${PANEL_ADMIN_USERNAME:}
     password: ${PANEL_ADMIN_PASSWORD:}
     display-name: ${PANEL_ADMIN_DISPLAY_NAME:Administrator}

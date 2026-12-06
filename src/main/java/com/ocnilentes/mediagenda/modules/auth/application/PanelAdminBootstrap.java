@@ -5,6 +5,7 @@ import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelUser;
 import com.ocnilentes.mediagenda.modules.auth.domain.port.PanelUserRepository;
 import com.ocnilentes.mediagenda.shared.config.PanelProperties;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,8 +16,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * Creates the initial panel ADMIN from PANEL_ADMIN_USERNAME / PANEL_ADMIN_PASSWORD.
- * An existing user is left untouched (its password is not changed).
+ * Creates the initial panel SUPER_ADMIN from PANEL_ADMIN_USERNAME / PANEL_ADMIN_PASSWORD.
+ * If that user already exists it is promoted to SUPER_ADMIN while no active SUPER_ADMIN exists;
+ * its password is never changed.
  */
 @Component
 public class PanelAdminBootstrap implements ApplicationRunner {
@@ -45,7 +47,9 @@ public class PanelAdminBootstrap implements ApplicationRunner {
             return;
         }
         String username = admin.username().trim().toLowerCase(Locale.ROOT);
-        if (userRepository.existsByUsername(username)) {
+        Optional<PanelUser> existing = userRepository.findByUsername(username);
+        if (existing.isPresent()) {
+            promoteIfNoSuperAdmin(existing.get());
             return;
         }
         if (admin.password().length() < MIN_PASSWORD_LENGTH) {
@@ -58,10 +62,27 @@ public class PanelAdminBootstrap implements ApplicationRunner {
                 username,
                 passwordEncoder.encode(admin.password()),
                 admin.displayName().trim(),
-                PanelRole.ADMIN,
+                PanelRole.SUPER_ADMIN,
                 null,
                 true
         ));
-        log.info("Panel bootstrap admin '{}' created", username);
+        log.info("Panel bootstrap super admin '{}' created", username);
+    }
+
+    private void promoteIfNoSuperAdmin(PanelUser user) {
+        if (user.role() == PanelRole.SUPER_ADMIN
+                || userRepository.countActiveByRole(PanelRole.SUPER_ADMIN) > 0) {
+            return;
+        }
+        userRepository.save(new PanelUser(
+                user.id(),
+                user.username(),
+                user.passwordHash(),
+                user.displayName(),
+                PanelRole.SUPER_ADMIN,
+                null,
+                true
+        ));
+        log.info("Panel bootstrap user '{}' promoted to super admin", user.username());
     }
 }

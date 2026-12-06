@@ -5,7 +5,10 @@ Source of truth for `ocnilentes-web`. It replaces the Spanish names in `ENDPOINT
 ## General rules
 
 - Base path: `/api/v1`. Auth: `Authorization: Bearer <token>`. Public: `POST /auth/login`, `/public/**`.
-- Roles: `ADMIN`, `DOCTOR`, `RECEPTIONIST`, `ORDER_MANAGER`.
+- Roles: `SUPER_ADMIN`, `ADMIN`, `DOCTOR`, `RECEPTIONIST`, `ORDER_MANAGER`. `SUPER_ADMIN` can do everything an
+  `ADMIN` can, and is the only role that manages admins.
+- Deactivating a user or changing their role invalidates their current token at once (`401 SESSION_INVALID`);
+  the user signs in again to get a token with the new role.
 - Dates `YYYY-MM-DD`, times `HH:mm`, time zone `America/Bogota`.
 - Errors: `{ "code", "message", "timestamp", "path", "details"? }`. `message` is English; translate in the
   front using `code`. `details` appears only when the front needs extra data (e.g. which order failed).
@@ -30,6 +33,68 @@ minute from the same IP; wait the seconds in `Retry-After`). Token lifetime: 12 
 ### `GET /auth/me`
 
 Returns the same `user` object. `401 SESSION_INVALID` when the token is missing, expired or the user was deactivated.
+
+## Users
+
+Roles: SUPER_ADMIN, ADMIN. `SUPER_ADMIN` manages every user. `ADMIN` manages only `DOCTOR`, `RECEPTIONIST`
+and `ORDER_MANAGER`: other admins and super admins are invisible to it (`404 USER_NOT_FOUND`), and assigning
+them returns `403 FORBIDDEN`. Nobody can change their own role or deactivate themselves
+(`422 CANNOT_CHANGE_OWN_ACCESS`); there is always at least one active super admin (`422 LAST_SUPER_ADMIN`).
+
+User object:
+
+```json
+{ "id": "u-1", "username": "ana.reception", "name": "Ana", "role": "DOCTOR", "office": "A", "active": true }
+```
+
+`office` is present only when `role = DOCTOR`.
+
+### `GET /panel/users`
+
+List of user objects, sorted by username. An `ADMIN` sees itself and the staff it manages.
+
+### `POST /panel/users`
+
+```json
+{ "username": "ana.reception", "password": "••••••••", "name": "Ana", "role": "RECEPTIONIST", "office": null }
+```
+
+`201` with the user object.
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `USERNAME_TAKEN` | Username already exists (case-insensitive) |
+| 422 | `INVALID_USERNAME` | Not 3-60 characters of `a-z`, `0-9`, `.`, `_`, `-` (stored lowercase) |
+| 422 | `INVALID_PASSWORD` | Not 8-72 characters |
+| 422 | `INVALID_NAME` | Empty or over 120 characters |
+| 422 | `OFFICE_REQUIRED` | `role = DOCTOR` without `office` |
+| 403 | `FORBIDDEN` | The role cannot be assigned by the caller |
+
+### `PATCH /panel/users/{id}`
+
+```json
+{ "name": "Ana Ruiz", "role": "DOCTOR", "office": "B", "active": false }
+```
+
+Every field is optional; omitted fields stay as they are. The username never changes. `200` with the user
+object.
+
+### `POST /panel/users/{id}/password`
+
+```json
+{ "password": "••••••••" }
+```
+
+A manager sets a new password for a user it manages. `204`.
+
+### `POST /auth/password`
+
+Any signed-in user changes their own password. `204`; `422 INVALID_CURRENT_PASSWORD` when the current one is
+wrong.
+
+```json
+{ "currentPassword": "••••••••", "newPassword": "••••••••" }
+```
 
 ## Appointments
 

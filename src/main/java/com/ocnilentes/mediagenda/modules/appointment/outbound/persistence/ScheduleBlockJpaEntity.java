@@ -40,6 +40,9 @@ public class ScheduleBlockJpaEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "created_by", length = 64)
+    private String createdBy;
+
     protected ScheduleBlockJpaEntity() {
     }
 
@@ -52,6 +55,7 @@ public class ScheduleBlockJpaEntity {
         entity.consultorio = block.consultorio();
         entity.reason = block.reason();
         entity.createdAt = block.createdAt();
+        entity.createdBy = block.createdBy();
         return entity;
     }
 
@@ -63,6 +67,6 @@ public class ScheduleBlockJpaEntity {
     }
 
     ScheduleBlock toDomain() {
-        return new ScheduleBlock(id, date, startTime, endTime, consultorio, reason, createdAt);
+        return new ScheduleBlock(id, date, startTime, endTime, consultorio, reason, createdAt, createdBy);
     }
 }

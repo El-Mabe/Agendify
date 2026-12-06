@@ -12,6 +12,8 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryAppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryScheduleBlockRepository;
+import com.ocnilentes.mediagenda.shared.exception.ApiException;
+import org.junit.jupiter.api.function.Executable;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -45,7 +47,11 @@ class ScheduleBlockServiceTest {
     private static ScheduleBlockService.CreateCommand command(
             LocalDate date, LocalDate endDate, LocalTime start, LocalTime end, Consultorio consultorio
     ) {
-        return new ScheduleBlockService.CreateCommand(date, endDate, start, end, consultorio, "  Capacitación  ");
+        return new ScheduleBlockService.CreateCommand(date, endDate, start, end, consultorio, "  Capacitación  ", "u-reception");
+    }
+
+    private static void assertCode(String code, Executable action) {
+        assertEquals(code, assertThrows(ApiException.class, action).getCode());
     }
 
     private void book(LocalDate date, LocalTime time, Consultorio consultorio, String cedula) {
@@ -63,6 +69,7 @@ class ScheduleBlockServiceTest {
         assertTrue(block.isFullDay());
         assertNull(block.consultorio());
         assertEquals("Capacitación", block.reason());
+        assertEquals("u-reception", block.createdBy());
         assertEquals(1, service.list(TODAY, WEDNESDAY).size());
     }
 
@@ -75,33 +82,31 @@ class ScheduleBlockServiceTest {
 
     @Test
     void rejectsPastDates() {
-        assertThrows(IllegalArgumentException.class,
-                () -> service.create(command(TODAY.minusDays(1), null, null, null, null)));
+        assertCode("PAST_DATE", () -> service.create(command(TODAY.minusDays(1), null, null, null, null)));
     }
 
     @Test
     void rejectsEndDateBeforeDateAndTooLongRanges() {
-        assertThrows(IllegalArgumentException.class,
-                () -> service.create(command(SATURDAY, WEDNESDAY, null, null, null)));
-        assertThrows(IllegalArgumentException.class,
+        assertCode("INVALID_RANGE", () -> service.create(command(SATURDAY, WEDNESDAY, null, null, null)));
+        assertCode("BLOCK_RANGE_TOO_LARGE",
                 () -> service.create(command(WEDNESDAY, WEDNESDAY.plusDays(ScheduleBlockService.MAX_DAYS_PER_REQUEST),
                         null, null, null)));
     }
 
     @Test
     void rejectsInvalidTimes() {
-        assertThrows(IllegalArgumentException.class,
+        assertCode("INVALID_BLOCK_TIME",
                 () -> service.create(command(WEDNESDAY, null, LocalTime.of(10, 0), null, null)));
-        assertThrows(IllegalArgumentException.class,
+        assertCode("INVALID_BLOCK_TIME",
                 () -> service.create(command(WEDNESDAY, null, LocalTime.of(11, 0), LocalTime.of(10, 0), null)));
-        assertThrows(IllegalArgumentException.class,
+        assertCode("INVALID_BLOCK_TIME",
                 () -> service.create(command(WEDNESDAY, null, LocalTime.of(10, 10), LocalTime.of(11, 0), null)));
     }
 
     @Test
     void rejectsRangeOutsideConsultorioHours() {
         // A atiende 8-12 y 13-17 entre semana: 17:00-18:00 no tiene horarios de A.
-        assertThrows(IllegalArgumentException.class,
+        assertCode("NOTHING_TO_BLOCK",
                 () -> service.create(command(WEDNESDAY, null, LocalTime.of(17, 0), LocalTime.of(18, 0), Consultorio.A)));
         // Pero B sí atiende a esa hora.
         assertEquals(1, service.create(
@@ -110,8 +115,7 @@ class ScheduleBlockServiceTest {
 
     @Test
     void rejectsSundayOnly() {
-        assertThrows(IllegalArgumentException.class,
-                () -> service.create(command(SUNDAY, null, null, null, null)));
+        assertCode("NOTHING_TO_BLOCK", () -> service.create(command(SUNDAY, null, null, null, null)));
     }
 
     @Test
@@ -145,9 +149,15 @@ class ScheduleBlockServiceTest {
     }
 
     @Test
+    void rejectsTooLongReason() {
+        assertCode("REASON_TOO_LONG", () -> service.create(new ScheduleBlockService.CreateCommand(
+                WEDNESDAY, null, null, null, null, "x".repeat(ScheduleBlockService.MAX_REASON_LENGTH + 1), "u-1")));
+    }
+
+    @Test
     void listRejectsInvertedOrHugeRanges() {
-        assertThrows(IllegalArgumentException.class, () -> service.list(SATURDAY, WEDNESDAY));
-        assertThrows(IllegalArgumentException.class,
+        assertCode("INVALID_RANGE", () -> service.list(SATURDAY, WEDNESDAY));
+        assertCode("BLOCK_RANGE_TOO_LARGE",
                 () -> service.list(TODAY, TODAY.plusDays(ScheduleBlockService.MAX_LIST_DAYS)));
     }
 }

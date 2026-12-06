@@ -67,6 +67,3 @@ panel:
     login:
       max-requests: 1000
       window: 1m
-
-schedule-admin:
-  token: test-schedule-token

@@ -171,6 +171,55 @@ and disappears from the list. `404 APPOINTMENT_NOT_FOUND` for an unknown id.
 Side effects: create, update and delete are mirrored to Google Sheets like bot appointments, and WhatsApp
 reminders apply to panel appointments too. `notes` lives only in the database (no Sheets column).
 
+## Schedule blocks
+
+Days or time ranges that cannot be booked (the WhatsApp bot does not offer them and
+`POST /panel/appointments` answers `422 SLOT_UNAVAILABLE`). Roles: read = SUPER_ADMIN, ADMIN, RECEPTIONIST,
+DOCTOR (a doctor only gets her office's blocks and the ones for both offices); create and delete =
+SUPER_ADMIN, ADMIN, RECEPTIONIST.
+
+Block shape:
+
+```json
+{ "id": "9c1e...", "date": "2026-12-24", "startTime": null, "endTime": null, "office": null,
+  "fullDay": true, "reason": "Cierre por fiestas", "createdAt": "2026-12-06T15:20:00Z", "createdBy": "Ana" }
+```
+
+- `office`: `"A" | "B" | null` (`null` = both offices).
+- `startTime`/`endTime` (`HH:mm`, on the hour, `:20` or `:40`): both `null` for a full day; `endTime` is exclusive
+  (`10:00`-`12:00` blocks up to the 11:40 slot).
+- `createdBy`: display name of the panel user who created it; `null` for blocks made before the panel.
+
+### `GET /panel/schedule-blocks?from=YYYY-MM-DD&to=YYYY-MM-DD`
+
+Both optional: `from` defaults to today, `to` to `from` + 60 days. Max 366 days. Ordered by date and time.
+Errors: `422 INVALID_RANGE`, `422 BLOCK_RANGE_TOO_LARGE` (`details.maxDays`).
+
+### `POST /panel/schedule-blocks`
+
+```json
+{ "date": "2027-01-04", "endDate": "2027-01-15", "startTime": null, "endTime": null, "office": "A",
+  "reason": "Vacaciones" }
+```
+
+`endDate` is optional (inclusive): one block per day, Sundays skipped, max 92 days. `201` with the list of
+created blocks.
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `SCHEDULE_BLOCK_CONFLICT` | Appointments inside the block; nothing saved. `details.conflicts`: `[{ id, date, time, office, patientName }]` |
+| 422 | `PAST_DATE` | `date` before today |
+| 422 | `INVALID_RANGE` | `endDate` before `date` |
+| 422 | `BLOCK_RANGE_TOO_LARGE` | More than 92 days (`details.maxDays`) |
+| 422 | `INVALID_BLOCK_TIME` | Only one of the times, start not before end, not `HH:mm`, or not on a 20-minute slot |
+| 422 | `NOTHING_TO_BLOCK` | Only Sundays, or the time range has no office hours |
+| 422 | `REASON_TOO_LONG` | `reason` over 200 characters |
+| 422 | `VALIDATION_ERROR` | Missing `date`, bad `office` or malformed body |
+
+### `DELETE /panel/schedule-blocks/{id}`
+
+`204`. `404 SCHEDULE_BLOCK_NOT_FOUND` for an unknown id.
+
 ## Lab orders
 
 Roles: ADMIN, ORDER_MANAGER.

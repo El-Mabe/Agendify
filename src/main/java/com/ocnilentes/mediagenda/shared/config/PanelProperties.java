@@ -1,15 +1,17 @@
 package com.ocnilentes.mediagenda.shared.config;
 
 import java.time.Duration;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "panel")
-public record PanelProperties(Jwt jwt, BootstrapAdmin bootstrapAdmin, RateLimit rateLimit) {
+public record PanelProperties(Jwt jwt, BootstrapAdmin bootstrapAdmin, RateLimit rateLimit, Cors cors) {
 
     public PanelProperties {
         jwt = jwt == null ? new Jwt(null, null, null) : jwt;
         bootstrapAdmin = bootstrapAdmin == null ? new BootstrapAdmin(null, null, null) : bootstrapAdmin;
         rateLimit = rateLimit == null ? new RateLimit(null, null, null) : rateLimit;
+        cors = cors == null ? new Cors(null) : cors;
     }
 
     public record Jwt(String secret, Duration ttl, String issuer) {
@@ -42,6 +44,18 @@ public record PanelProperties(Jwt jwt, BootstrapAdmin bootstrapAdmin, RateLimit 
 
         Limit withDefault(int defaultMaxRequests) {
             return maxRequests > 0 ? this : new Limit(defaultMaxRequests, window);
+        }
+    }
+
+    /**
+     * Browser origins allowed to call the panel API (the web panel on GitHub Pages runs on another
+     * domain). Empty list: no cross-origin calls are allowed.
+     */
+    public record Cors(List<String> allowedOrigins) {
+        public Cors {
+            allowedOrigins = allowedOrigins == null
+                    ? List.of()
+                    : allowedOrigins.stream().map(String::trim).filter(origin -> !origin.isEmpty()).toList();
         }
     }
 

@@ -4,6 +4,8 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.ocnilentes.mediagenda.modules.auth.domain.port.PanelUserRepository;
 import com.ocnilentes.mediagenda.shared.config.PanelProperties;
 import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +26,9 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 public class SecurityConfig {
@@ -40,7 +45,8 @@ public class SecurityConfig {
     @Order(1)
     SecurityFilterChain panelSecurityFilterChain(
             HttpSecurity http,
-            PanelUserRepository userRepository
+            PanelUserRepository userRepository,
+            PanelProperties properties
     ) throws Exception {
         AuthenticationEntryPoint entryPoint = (request, response, exception) ->
                 SecurityErrorWriter.unauthorized(request, response);
@@ -49,6 +55,8 @@ public class SecurityConfig {
 
         http
                 .securityMatcher("/api/v1/auth/**", "/api/v1/panel/**", "/api/v1/public/**")
+                // Answers the browser preflight (OPTIONS) before authentication, so it never gets a 401.
+                .cors(cors -> cors.configurationSource(panelCorsConfigurationSource(properties.cors())))
                 .csrf(csrf -> csrf.disable())
                 .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())
@@ -93,6 +101,23 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         return http.build();
+    }
+
+    /**
+     * The web panel (GitHub Pages) calls this API from another origin. Auth is a Bearer token, not
+     * cookies, so credentials stay off. Retry-After is exposed for the 429 message.
+     */
+    static CorsConfigurationSource panelCorsConfigurationSource(PanelProperties.Cors cors) {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(cors.allowedOrigins());
+        configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        configuration.setExposedHeaders(List.of("Retry-After"));
+        configuration.setAllowCredentials(false);
+        configuration.setMaxAge(Duration.ofHours(1));
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/v1/**", configuration);
+        return source;
     }
 
     @Bean

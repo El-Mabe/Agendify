@@ -95,6 +95,7 @@ class PanelAdminBootstrapTest {
         PanelProperties properties = new PanelProperties(
                 null,
                 new PanelProperties.BootstrapAdmin(username, password, null),
+                null,
                 null
         );
         return new PanelAdminBootstrap(properties, repository, encoder);

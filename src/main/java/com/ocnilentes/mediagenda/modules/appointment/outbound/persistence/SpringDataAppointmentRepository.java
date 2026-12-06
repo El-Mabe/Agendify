@@ -68,4 +68,24 @@ public interface SpringDataAppointmentRepository extends JpaRepository<Appointme
             String sheetName,
             AppointmentJpaEntity.Status status
     );
+
+    List<AppointmentJpaEntity> findByDateBetweenAndStatusOrderByDateAscTimeAscConsultorioAsc(
+            LocalDate from,
+            LocalDate to,
+            AppointmentJpaEntity.Status status
+    );
+
+    List<AppointmentJpaEntity> findByDateBetweenAndConsultorioAndStatusOrderByDateAscTimeAsc(
+            LocalDate from,
+            LocalDate to,
+            Consultorio consultorio,
+            AppointmentJpaEntity.Status status
+    );
+
+    boolean existsByCedulaAndDateAndStatusAndIdNot(
+            String cedula,
+            LocalDate date,
+            AppointmentJpaEntity.Status status,
+            String id
+    );
 }

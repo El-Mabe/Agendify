@@ -81,3 +81,40 @@ attendance-sync:
 
 follow-up:
   interval-months: ${FOLLOW_UP_INTERVAL_MONTHS:11}
+
+order-notification:
+  # Off until the Meta templates are approved.
+  enabled: ${ORDER_NOTIFICATION_ENABLED:false}
+  ready-template: ${ORDER_READY_TEMPLATE:orden_lista}
+  reminder-template: ${ORDER_REMINDER_TEMPLATE:orden_recordatorio}
+  template-language: ${ORDER_TEMPLATE_LANGUAGE:es_CO}
+  # Days after arrival for each pickup reminder.
+  reminder-days: ${ORDER_REMINDER_DAYS:3,7}
+  window-start-hour: ${ORDER_NOTIFICATION_START_HOUR:8}
+  # Exclusive: nothing is sent from this hour on.
+  window-end-hour: ${ORDER_NOTIFICATION_END_HOUR:14}
+  send-days: MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY
+  max-attempts: 3
+  cron: "0 */15 * * * *"
+
+panel:
+  jwt:
+    # Min 32 chars. Required in production (if missing, a random key is used on each start).
+    secret: ${PANEL_JWT_SECRET:}
+    ttl: ${PANEL_JWT_TTL:12h}
+    issuer: agendify
+  bootstrap-admin:
+    # Creates the initial ADMIN if it does not exist. Never changes an existing user's password.
+    username: ${PANEL_ADMIN_USERNAME:}
+    password: ${PANEL_ADMIN_PASSWORD:}
+    display-name: ${PANEL_ADMIN_DISPLAY_NAME:Administrator}
+  rate-limit:
+    # Railway puts a proxy in front: the client IP is the last X-Forwarded-For entry.
+    use-forwarded-for: ${RATE_LIMIT_USE_FORWARDED_FOR:true}
+    # Requests allowed per client IP and window.
+    public-lookup:
+      max-requests: ${PUBLIC_LOOKUP_MAX_REQUESTS:20}
+      window: ${PUBLIC_LOOKUP_WINDOW:1m}
+    login:
+      max-requests: ${LOGIN_MAX_ATTEMPTS:10}
+      window: ${LOGIN_WINDOW:1m}

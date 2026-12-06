@@ -8,9 +8,17 @@ import java.util.Optional;
  */
 public enum AttendanceStatus {
     CONFIRMO,
+    LLEGO,
     CANCELO,
     ASISTIO,
     NO_ASISTIO;
+
+    /**
+     * Value as written in the spreadsheet dropdown (e.g. "NO ASISTIO").
+     */
+    public String sheetValue() {
+        return name().replace('_', ' ');
+    }
 
     public static Optional<AttendanceStatus> parse(String raw) {
         if (raw == null || raw.isBlank()) {

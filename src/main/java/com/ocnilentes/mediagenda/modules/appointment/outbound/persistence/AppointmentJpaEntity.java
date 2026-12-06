@@ -26,7 +26,8 @@ public class AppointmentJpaEntity {
     public enum Origin {
         BOT,
         SHEET,
-        IMPORT
+        IMPORT,
+        MANUAL
     }
 
     @Id
@@ -54,6 +55,9 @@ public class AppointmentJpaEntity {
 
     @Column(name = "asistencia", length = 32)
     private String asistencia;
+
+    @Column(name = "notes", length = 500)
+    private String notes;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 20, nullable = false)
@@ -159,6 +163,14 @@ public class AppointmentJpaEntity {
 
     public void setAsistencia(String asistencia) {
         this.asistencia = asistencia;
+    }
+
+    public String getNotes() {
+        return notes;
+    }
+
+    public void setNotes(String notes) {
+        this.notes = notes;
     }
 
     public Status getStatus() {

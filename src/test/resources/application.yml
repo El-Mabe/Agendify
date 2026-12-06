@@ -47,3 +47,24 @@ attendance-sync:
 
 follow-up:
   interval-months: 11
+
+order-notification:
+  enabled: false
+
+panel:
+  jwt:
+    secret: test-secret-for-panel-jwt-0123456789abcdef
+    ttl: 12h
+    issuer: agendify
+  rate-limit:
+    use-forwarded-for: true
+    public-lookup:
+      max-requests: 3
+      window: 1m
+    # Los tests de login comparten IP (127.0.0.1); el límite se prueba en ClientRateLimitFilterTest.
+    login:
+      max-requests: 1000
+      window: 1m
+
+schedule-admin:
+  token: test-schedule-token

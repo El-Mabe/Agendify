@@ -1,0 +1,276 @@
+# Web panel API contract (Agendify)
+
+Source of truth for `ocnilentes-web`. It replaces the Spanish names in `ENDPOINTS-BACKEND-AGENDIFY.md`.
+
+## General rules
+
+- Base path: `/api/v1`. Auth: `Authorization: Bearer <token>`. Public: `POST /auth/login`, `/public/**`.
+- Roles: `SUPER_ADMIN`, `ADMIN`, `DOCTOR`, `RECEPTIONIST`, `ORDER_MANAGER`. `SUPER_ADMIN` can do everything an
+  `ADMIN` can, and is the only role that manages admins.
+- Deactivating a user or changing their role invalidates their current token at once (`401 SESSION_INVALID`);
+  the user signs in again to get a token with the new role.
+- Dates `YYYY-MM-DD`, times `HH:mm`, time zone `America/Bogota`.
+- Errors: `{ "code", "message", "timestamp", "path", "details"? }`. `message` is English; translate in the
+  front using `code`. `details` appears only when the front needs extra data (e.g. which order failed).
+- Status codes: `401` invalid/expired session (`SESSION_INVALID`), `403` wrong role (`FORBIDDEN`),
+  `404` unknown id, `409` conflict, `422` validation. Empty lists are `200 []`, never `404`.
+
+## Auth
+
+### `POST /auth/login`
+
+```json
+// request
+{ "username": "reception", "password": "••••" }
+// 200
+{ "token": "eyJ...", "user": { "id": "u-1", "name": "Reception", "role": "RECEPTIONIST" } }
+```
+
+`user.office` (`"A" | "B"`) is present only when `role = DOCTOR`.
+Errors: `422 MISSING_CREDENTIALS`, `401 INVALID_CREDENTIALS`, `429 RATE_LIMITED` (more than 10 attempts per
+minute from the same IP; wait the seconds in `Retry-After`). Token lifetime: 12 h, no refresh.
+
+### `GET /auth/me`
+
+Returns the same `user` object. `401 SESSION_INVALID` when the token is missing, expired or the user was deactivated.
+
+## Users
+
+Roles: SUPER_ADMIN, ADMIN. `SUPER_ADMIN` manages every user. `ADMIN` manages only `DOCTOR`, `RECEPTIONIST`
+and `ORDER_MANAGER`: other admins and super admins are invisible to it (`404 USER_NOT_FOUND`), and assigning
+them returns `403 FORBIDDEN`. Nobody can change their own role or deactivate themselves
+(`422 CANNOT_CHANGE_OWN_ACCESS`); there is always at least one active super admin (`422 LAST_SUPER_ADMIN`).
+
+User object:
+
+```json
+{ "id": "u-1", "username": "ana.reception", "name": "Ana", "role": "DOCTOR", "office": "A", "active": true }
+```
+
+`office` is present only when `role = DOCTOR`.
+
+### `GET /panel/users`
+
+List of user objects, sorted by username. An `ADMIN` sees itself and the staff it manages.
+
+### `POST /panel/users`
+
+```json
+{ "username": "ana.reception", "password": "••••••••", "name": "Ana", "role": "RECEPTIONIST", "office": null }
+```
+
+`201` with the user object.
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `USERNAME_TAKEN` | Username already exists (case-insensitive) |
+| 422 | `INVALID_USERNAME` | Not 3-60 characters of `a-z`, `0-9`, `.`, `_`, `-` (stored lowercase) |
+| 422 | `INVALID_PASSWORD` | Not 8-72 characters |
+| 422 | `INVALID_NAME` | Empty or over 120 characters |
+| 422 | `OFFICE_REQUIRED` | `role = DOCTOR` without `office` |
+| 403 | `FORBIDDEN` | The role cannot be assigned by the caller |
+
+### `PATCH /panel/users/{id}`
+
+```json
+{ "name": "Ana Ruiz", "role": "DOCTOR", "office": "B", "active": false }
+```
+
+Every field is optional; omitted fields stay as they are. The username never changes. `200` with the user
+object.
+
+### `POST /panel/users/{id}/password`
+
+```json
+{ "password": "••••••••" }
+```
+
+A manager sets a new password for a user it manages. `204`.
+
+### `POST /auth/password`
+
+Any signed-in user changes their own password. `204`; `422 INVALID_CURRENT_PASSWORD` when the current one is
+wrong.
+
+```json
+{ "currentPassword": "••••••••", "newPassword": "••••••••" }
+```
+
+## Appointments
+
+Appointment shape:
+
+```json
+{
+  "id": "5f0c...",
+  "date": "2026-12-02",
+  "time": "08:20",
+  "office": "A",
+  "patientName": "Ana Perez",
+  "documentNumber": "1000000001",
+  "phone": "573001112233",
+  "notes": "Control",
+  "attendance": "LLEGO",
+  "origin": "MANUAL"
+}
+```
+
+- `attendance`: `CONFIRMO | LLEGO | ASISTIO | NO_ASISTIO | CANCELO | null` (shared with Google Sheets, not translated).
+- `origin`: `BOT | SHEET | MANUAL`.
+- `phone` is returned normalized (`57` + 10 digits for Colombian mobiles).
+
+### `GET /panel/appointments?from=YYYY-MM-DD&to=YYYY-MM-DD&office=A`
+
+Roles: ADMIN, RECEPTIONIST, DOCTOR. `from` is required; `to` defaults to `from`; max range 31 days.
+`office` is optional (both offices when omitted). For `DOCTOR` the server forces the doctor's own office.
+Only active appointments, ordered by date and time.
+Errors: `422 INVALID_RANGE`, `422 RANGE_TOO_LARGE`.
+
+### `POST /panel/appointments`
+
+Roles: ADMIN, RECEPTIONIST. Today and future dates are allowed (only the WhatsApp bot forbids today).
+
+```json
+{ "date": "2026-12-02", "time": "08:40", "office": "A", "patientName": "Ana Perez",
+  "documentNumber": "1000000001", "phone": "3001112233", "notes": "", "attendance": null }
+```
+
+`201` with the created appointment (`origin = MANUAL`). Errors:
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `SLOT_TAKEN` | Date, time and office already booked |
+| 422 | `SLOT_UNAVAILABLE` | Lunch, Sunday, holiday, schedule block or outside office hours |
+| 422 | `PAST_DATE` | Date before today |
+| 422 | `DUPLICATE_PATIENT_DAY` | Same document number already has an appointment that day |
+| 422 | `INVALID_PATIENT_NAME` | Empty, not letters/spaces, or longer than 40 characters |
+| 422 | `INVALID_DOCUMENT_NUMBER` | Not 6 to 10 digits |
+| 422 | `INVALID_PHONE` | Not a valid phone number |
+| 422 | `INVALID_TIME` | Time not in `HH:mm` |
+| 422 | `INVALID_ATTENDANCE` | Unknown attendance value |
+| 422 | `NOTES_TOO_LONG` | Notes longer than 500 characters |
+| 422 | `VALIDATION_ERROR` | Missing date/time/office or malformed body |
+
+### `PATCH /panel/appointments/{id}`
+
+Roles: ADMIN, RECEPTIONIST. Always send the five fields; date, time and office never change.
+
+```json
+{ "patientName": "...", "documentNumber": "...", "phone": "...", "notes": "...", "attendance": "ASISTIO" }
+```
+
+`200` with the updated appointment. Same validation codes as create, plus `404 APPOINTMENT_NOT_FOUND`.
+
+### `DELETE /panel/appointments/{id}`
+
+Roles: ADMIN, RECEPTIONIST. `204`. The appointment is marked cancelled (history and reminders stay consistent)
+and disappears from the list. `404 APPOINTMENT_NOT_FOUND` for an unknown id.
+
+Side effects: create, update and delete are mirrored to Google Sheets like bot appointments, and WhatsApp
+reminders apply to panel appointments too. `notes` lives only in the database (no Sheets column).
+
+## Lab orders
+
+Roles: ADMIN, ORDER_MANAGER.
+
+Order shape:
+
+```json
+{
+  "id": "1b2c...",
+  "orderNumber": "OC-7",
+  "laboratory": "Lab X",
+  "saleDate": "2026-11-28",
+  "arrivalDate": "2026-12-02",
+  "patientName": "Ana Pérez",
+  "phone": "573001112233",
+  "lensType": "Monofocal",
+  "cost": 1000,
+  "price": 3000,
+  "profit": 2000,
+  "storageSlot": "4",
+  "status": "READY",
+  "deliveredAt": "2026-12-03T15:20:00Z"
+}
+```
+
+- `status`: `READY | DELIVERED`. `deliveredAt` is present only once delivered.
+- `profit = price - cost`, computed by the server. `arrivalDate` is the registration day (Bogotá), set by the server.
+- `orderNumber` is stored in uppercase and is unique (`oc-7` and `OC-7` are the same order).
+- Amounts are whole Colombian pesos. `storageSlot` is optional (max 20 characters).
+
+### `GET /panel/orders?from=YYYY-MM-DD&to=YYYY-MM-DD&dateType=ARRIVAL&q=&status=`
+
+Orders are always fetched by date range, never all at once.
+
+- `from` (required) and `to` (optional, defaults to `from`): inclusive range, max 31 days.
+- `dateType` (optional): which date the range applies to. `ARRIVAL` (default) = day the order arrived
+  from the lab; `SALE` = day it was sold and sent to the lab.
+- `q` (optional): matches order number, patient name or phone, ignoring case and accents.
+  A phone written with spaces or dashes is matched by its digits.
+- `status` (optional): `READY` or `DELIVERED`.
+- Newest first by the chosen date. No results → `200 []`.
+- Errors: `422 VALIDATION_ERROR` (missing `from` or bad value), `422 INVALID_RANGE`, `422 RANGE_TOO_LARGE`.
+
+### `POST /panel/orders/arrivals`
+
+The "Finish" button of the daily sheet. All or nothing: if one order fails, none is saved.
+
+```json
+// request
+{ "orders": [
+  { "orderNumber": "OC-8", "laboratory": "Lab X", "saleDate": "2026-11-28", "patientName": "...",
+    "phone": "...", "lensType": "...", "cost": 1000, "price": 3000, "storageSlot": "5" }
+] }
+// 200
+{ "received": 1 }
+```
+
+Errors carry `details.index` (0-based position in `orders`) and, when known, `details.orderNumber`:
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `DUPLICATE_ORDER_NUMBER` | Number repeated in the batch or already registered |
+| 422 | `EMPTY_BATCH` / `BATCH_TOO_LARGE` | No orders, or more than 200 |
+| 422 | `INVALID_ORDER_NUMBER` | Missing or longer than 40 characters |
+| 422 | `INVALID_LABORATORY` / `INVALID_LENS_TYPE` | Missing or longer than 120 characters |
+| 422 | `INVALID_PATIENT_NAME` | Missing or longer than 200 characters |
+| 422 | `INVALID_SALE_DATE` | Missing or in the future |
+| 422 | `INVALID_PHONE` | Not a valid phone number |
+| 422 | `INVALID_AMOUNT` | Cost or price not a whole number ≥ 0 (`details.field` says which) |
+| 422 | `INVALID_STORAGE_SLOT` | Longer than 20 characters |
+
+### `POST /panel/orders`
+
+Registers a single arrived order. Same body as one item of `orders` in `/arrivals` and the same rules and
+error codes (`details.index` is always `0`). `201` with the created order.
+
+### `PATCH /panel/orders/{id}`
+
+```json
+{ "status": "DELIVERED" }   // or { "storageSlot": "7" }; both together are allowed
+```
+
+- Only `status` and `storageSlot` are accepted; any other field → `422 FIELD_NOT_EDITABLE` (`details.field`).
+- `READY → DELIVERED` records who delivered it and when. Sending the current status again is a no-op.
+- `DELIVERED → READY` → `422 INVALID_STATUS_TRANSITION`.
+- Unknown status → `422 INVALID_STATUS`. Unknown id → `404 ORDER_NOT_FOUND`.
+- `200` with the updated order.
+
+## Public order lookup
+
+### `GET /public/orders/{orderNumber}`
+
+No login. Case-insensitive (`oc-7` finds `OC-7`).
+
+```json
+// 200, order found
+{ "status": "READY" }          // or "DELIVERED"
+
+// 200, order not found (same answer, so it does not reveal which numbers exist)
+{ "status": null, "message": "Still at the lab or does not exist." }
+```
+
+- Never returns name, phone, document number, prices or storage slot.
+- Rate limit per client IP: 20 requests per minute by default. Over the limit →
+  `429 RATE_LIMITED` with a `Retry-After` header (seconds).

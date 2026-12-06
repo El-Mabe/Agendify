@@ -2,10 +2,13 @@ package com.ocnilentes.mediagenda.modules.appointment.outbound.memory;
 
 import com.ocnilentes.mediagenda.modules.appointment.domain.exception.AppointmentException;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Appointment;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ColombianHolidays;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -125,7 +128,11 @@ public class InMemoryAppointmentRepository implements AppointmentRepository {
 
     @Override
     public Set<LocalDate> findHolidays() {
-        return Set.copyOf(holidays);
+        Set<LocalDate> all = new HashSet<>(
+                ColombianHolidays.around(LocalDate.now(ZoneId.of("America/Bogota")))
+        );
+        all.addAll(holidays);
+        return Set.copyOf(all);
     }
 
     public void addHoliday(LocalDate date) {

@@ -5,6 +5,7 @@ import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashSet;
@@ -79,6 +80,16 @@ public class JpaLabOrderRepository implements LabOrderRepository {
     @Override
     public List<LabOrder> findReadyArrivedSince(LocalDate from) {
         return springData.findByStatusAndArrivalDateGreaterThanEqualOrderByArrivalDateAsc(LabOrderStatus.READY, from)
+                .stream()
+                .map(LabOrderJpaEntity::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<LabOrder> findDeliveredBetween(Instant from, Instant to) {
+        return springData
+                .findByStatusAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThanOrderByDeliveredAtAsc(
+                        LabOrderStatus.DELIVERED, from, to)
                 .stream()
                 .map(LabOrderJpaEntity::toDomain)
                 .toList();

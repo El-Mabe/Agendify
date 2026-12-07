@@ -4,6 +4,8 @@ import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
+import com.ocnilentes.mediagenda.modules.seller.domain.model.Seller;
+import com.ocnilentes.mediagenda.modules.seller.domain.port.SellerRepository;
 import com.ocnilentes.mediagenda.modules.whatsapp.application.WhatsappPhoneNormalizer;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import com.ocnilentes.mediagenda.shared.util.TextNormalizer;
@@ -18,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -36,16 +39,27 @@ public class LabOrderService {
     private static final BigDecimal MAX_AMOUNT = BigDecimal.valueOf(1_000_000_000L);
 
     private final LabOrderRepository repository;
+    private final SellerRepository sellerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     @Autowired
-    public LabOrderService(LabOrderRepository repository, ApplicationEventPublisher eventPublisher) {
-        this(repository, eventPublisher, Clock.system(CLINIC_ZONE));
+    public LabOrderService(
+            LabOrderRepository repository,
+            SellerRepository sellerRepository,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        this(repository, sellerRepository, eventPublisher, Clock.system(CLINIC_ZONE));
     }
 
-    LabOrderService(LabOrderRepository repository, ApplicationEventPublisher eventPublisher, Clock clock) {
+    LabOrderService(
+            LabOrderRepository repository,
+            SellerRepository sellerRepository,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
         this.repository = repository;
+        this.sellerRepository = sellerRepository;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
@@ -137,7 +151,15 @@ public class LabOrderService {
         LabOrder order = repository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("ORDER_NOT_FOUND", "Order not found."));
         if (changes.hasStorageSlot()) {
-            order = order.withStorageSlot(validateStorageSlot(changes.storageSlot(), null));
+            String slot = validateStorageSlot(changes.storageSlot(), null);
+            // La casilla dice de quién es la comisión: entregada la orden, ya no cambia.
+            if (order.status() == LabOrderStatus.DELIVERED && !Objects.equals(slot, order.storageSlot())) {
+                throw ApiException.unprocessable(
+                        "ORDER_LOCKED",
+                        "The storage slot of a delivered order cannot be changed."
+                );
+            }
+            order = order.withStorageSlot(slot);
         }
         if (changes.status() != null) {
             order = applyStatus(order, changes.status(), userId);
@@ -156,7 +178,24 @@ public class LabOrderService {
                     "A delivered order cannot go back to ready."
             );
         }
-        return order.delivered(clock.instant(), userId);
+        return order.delivered(clock.instant(), userId, sellerFor(order).id());
+    }
+
+    /**
+     * The active seller who owns the order's storage slot; an order cannot be delivered without one.
+     */
+    private Seller sellerFor(LabOrder order) {
+        if (!StringUtils.hasText(order.storageSlot())) {
+            throw ApiException.unprocessable(
+                    "SLOT_REQUIRED",
+                    "Assign the seller's storage slot before delivering the order."
+            );
+        }
+        return sellerRepository.findActiveBySlot(order.storageSlot())
+                .orElseThrow(() -> ApiException.unprocessable(
+                        "UNKNOWN_SLOT",
+                        "No active seller has storage slot " + order.storageSlot() + "."
+                ).withDetails(Map.of("storageSlot", order.storageSlot())));
     }
 
     private static LabOrderStatus parseStatus(String value) {
@@ -187,7 +226,8 @@ public class LabOrderService {
         if (!WhatsappPhoneNormalizer.isLikelyPhone(order.phone())) {
             throw invalid("INVALID_PHONE", "Phone number is not valid.", index, number);
         }
-        long cost = validateAmount(order.cost(), "cost", index, number);
+        // El costo es opcional: se usará en un reporte de utilidad más adelante.
+        Long cost = order.cost() == null ? null : validateAmount(order.cost(), "cost", index, number);
         long price = validateAmount(order.price(), "price", index, number);
         return new LabOrder(
                 UUID.randomUUID().toString(),
@@ -203,6 +243,7 @@ public class LabOrderService {
                 validateStorageSlot(order.storageSlot(), index),
                 LabOrderStatus.READY,
                 userId,
+                null,
                 null,
                 null
         );

@@ -12,26 +12,33 @@ public record LabOrder(
         String patientName,
         String phone,
         String lensType,
-        long cost,
+        Long cost,
         long price,
         String storageSlot,
         LabOrderStatus status,
         String createdBy,
         Instant deliveredAt,
-        String deliveredBy
+        String deliveredBy,
+        String sellerId
 ) {
 
-    public long profit() {
-        return price - cost;
+    /**
+     * Price minus cost; null while the cost is unknown (it is optional when the order is registered).
+     */
+    public Long profit() {
+        return cost == null ? null : price - cost;
     }
 
     public LabOrder withStorageSlot(String value) {
         return new LabOrder(id, orderNumber, laboratory, saleDate, arrivalDate, patientName, phone, lensType,
-                cost, price, value, status, createdBy, deliveredAt, deliveredBy);
+                cost, price, value, status, createdBy, deliveredAt, deliveredBy, sellerId);
     }
 
-    public LabOrder delivered(Instant at, String by) {
+    /**
+     * Marks the order delivered and fixes the seller who earns its commission.
+     */
+    public LabOrder delivered(Instant at, String by, String seller) {
         return new LabOrder(id, orderNumber, laboratory, saleDate, arrivalDate, patientName, phone, lensType,
-                cost, price, storageSlot, LabOrderStatus.DELIVERED, createdBy, at, by);
+                cost, price, storageSlot, LabOrderStatus.DELIVERED, createdBy, at, by, seller);
     }
 }

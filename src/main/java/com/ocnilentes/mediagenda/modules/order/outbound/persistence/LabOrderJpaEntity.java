@@ -44,14 +44,14 @@ public class LabOrderJpaEntity {
     @Column(name = "lens_type", length = 120, nullable = false)
     private String lensType;
 
-    @Column(name = "cost", nullable = false)
-    private long cost;
+    @Column(name = "cost")
+    private Long cost;
 
     @Column(name = "price", nullable = false)
     private long price;
 
-    @Column(name = "profit", nullable = false)
-    private long profit;
+    @Column(name = "profit")
+    private Long profit;
 
     @Column(name = "storage_slot", length = 20)
     private String storageSlot;
@@ -71,6 +71,9 @@ public class LabOrderJpaEntity {
 
     @Column(name = "delivered_by", length = 64)
     private String deliveredBy;
+
+    @Column(name = "seller_id", length = 64)
+    private String sellerId;
 
     @Version
     @Column(name = "version", nullable = false)
@@ -103,18 +106,19 @@ public class LabOrderJpaEntity {
     }
 
     /**
-     * Only storage slot and delivery data change after an order arrives.
+     * Only storage slot, delivery data and seller change after an order arrives.
      */
     void applyMutableFields(LabOrder order) {
         storageSlot = order.storageSlot();
         status = order.status();
         deliveredAt = order.deliveredAt();
         deliveredBy = order.deliveredBy();
+        sellerId = order.sellerId();
     }
 
     LabOrder toDomain() {
         return new LabOrder(id, orderNumber, laboratory, saleDate, arrivalDate, patientName, phone, lensType,
-                cost, price, storageSlot, status, createdBy, deliveredAt, deliveredBy);
+                cost, price, storageSlot, status, createdBy, deliveredAt, deliveredBy, sellerId);
     }
 
     @PrePersist
@@ -132,7 +136,7 @@ public class LabOrderJpaEntity {
     }
 
     private void refreshDerivedFields() {
-        profit = price - cost;
+        profit = cost == null ? null : price - cost;
         searchText = TextNormalizer.forSearch(orderNumber + " " + patientName + " " + phone);
     }
 }

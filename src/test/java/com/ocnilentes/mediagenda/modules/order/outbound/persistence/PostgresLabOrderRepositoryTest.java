@@ -1,6 +1,7 @@
 package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.ocnilentes.mediagenda.bootstrap.MediAgendaApplication;
@@ -81,11 +82,24 @@ class PostgresLabOrderRepositoryTest {
     @Test
     void storesDeliveryAndComputedProfit() {
         LabOrder order = repository.findByOrderNumber("OC-1").orElseThrow();
-        LabOrder delivered = repository.update(order.delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1"));
+        LabOrder delivered = repository.update(order.delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1", null));
 
         assertEquals(LabOrderStatus.DELIVERED, delivered.status());
         assertEquals("u-1", delivered.deliveredBy());
         assertEquals(2000, repository.findById(order.id()).orElseThrow().profit());
+    }
+
+    @Test
+    void storesOrderWithoutCostAndUnknownProfit() {
+        LabOrder order = order("OC-3", "Sin Costo");
+        repository.insertAll(List.of(new LabOrder(order.id(), order.orderNumber(), order.laboratory(), order.saleDate(),
+                order.arrivalDate(), order.patientName(), order.phone(), order.lensType(), null, order.price(),
+                order.storageSlot(), order.status(), order.createdBy(), null, null, null)));
+
+        LabOrder stored = repository.findByOrderNumber("OC-3").orElseThrow();
+        assertNull(stored.cost());
+        assertNull(stored.profit());
+        assertNull(springData.findById(stored.id()).orElseThrow().toDomain().profit());
     }
 
     @Test
@@ -99,11 +113,23 @@ class PostgresLabOrderRepositoryTest {
     @Test
     void findsOnlyReadyOrdersArrivedSinceDate() {
         LabOrder order = repository.findByOrderNumber("OC-1").orElseThrow();
-        repository.update(order.delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1"));
+        repository.update(order.delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1", null));
 
         assertEquals(List.of("OC-2"), repository.findReadyArrivedSince(ARRIVAL).stream()
                 .map(LabOrder::orderNumber).toList());
         assertEquals(0, repository.findReadyArrivedSince(ARRIVAL.plusDays(1)).size());
+    }
+
+    @Test
+    void findsDeliveredOrdersInHalfOpenRange() {
+        LabOrder order = repository.findByOrderNumber("OC-1").orElseThrow();
+        Instant deliveredAt = Instant.parse("2026-12-05T05:00:00Z");
+        repository.update(order.delivered(deliveredAt, "u-1", null));
+
+        assertEquals(List.of("OC-1"), repository.findDeliveredBetween(deliveredAt, deliveredAt.plusSeconds(1))
+                .stream().map(LabOrder::orderNumber).toList());
+        // El fin es exclusivo: una entrega justo en el límite es de la semana siguiente.
+        assertEquals(0, repository.findDeliveredBetween(deliveredAt.minusSeconds(60), deliveredAt).size());
     }
 
     @Test
@@ -124,6 +150,6 @@ class PostgresLabOrderRepositoryTest {
 
     private static LabOrder order(String number, String patient) {
         return new LabOrder(UUID.randomUUID().toString(), number, "Lab X", SALE, ARRIVAL, patient,
-                "573001112233", "Monofocal", 1000, 3000, "4", LabOrderStatus.READY, "u-1", null, null);
+                "573001112233", "Monofocal", 1000L, 3000, "4", LabOrderStatus.READY, "u-1", null, null, null);
     }
 }

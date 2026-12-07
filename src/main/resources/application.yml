@@ -97,6 +97,11 @@ order-notification:
   max-attempts: 3
   cron: "0 */15 * * * *"
 
+reports:
+  commissions:
+    # Percent of the sale price earned per delivered order. The panel can send another rate per report.
+    default-rate: ${COMMISSION_DEFAULT_RATE:3}
+
 panel:
   jwt:
     # Min 32 chars. Required in production (if missing, a random key is used on each start).

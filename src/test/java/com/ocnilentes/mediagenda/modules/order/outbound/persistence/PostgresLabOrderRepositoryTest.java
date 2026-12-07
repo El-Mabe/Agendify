@@ -1,6 +1,7 @@
 package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.ocnilentes.mediagenda.bootstrap.MediAgendaApplication;
@@ -89,6 +90,19 @@ class PostgresLabOrderRepositoryTest {
     }
 
     @Test
+    void storesOrderWithoutCostAndUnknownProfit() {
+        LabOrder order = order("OC-3", "Sin Costo");
+        repository.insertAll(List.of(new LabOrder(order.id(), order.orderNumber(), order.laboratory(), order.saleDate(),
+                order.arrivalDate(), order.patientName(), order.phone(), order.lensType(), null, order.price(),
+                order.storageSlot(), order.status(), order.createdBy(), null, null, null)));
+
+        LabOrder stored = repository.findByOrderNumber("OC-3").orElseThrow();
+        assertNull(stored.cost());
+        assertNull(stored.profit());
+        assertNull(springData.findById(stored.id()).orElseThrow().toDomain().profit());
+    }
+
+    @Test
     void databaseRejectsDuplicateOrderNumber() {
         ApiException exception = assertThrows(ApiException.class,
                 () -> repository.insertAll(List.of(order("OC-1", "Otra persona"))));
@@ -136,6 +150,6 @@ class PostgresLabOrderRepositoryTest {
 
     private static LabOrder order(String number, String patient) {
         return new LabOrder(UUID.randomUUID().toString(), number, "Lab X", SALE, ARRIVAL, patient,
-                "573001112233", "Monofocal", 1000, 3000, "4", LabOrderStatus.READY, "u-1", null, null, null);
+                "573001112233", "Monofocal", 1000L, 3000, "4", LabOrderStatus.READY, "u-1", null, null, null);
     }
 }

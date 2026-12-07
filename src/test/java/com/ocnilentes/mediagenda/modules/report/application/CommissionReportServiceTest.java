@@ -143,7 +143,7 @@ class CommissionReportServiceTest {
 
     private static LabOrder delivered(String number, long price, String slot, String sellerId) {
         return new LabOrder("id-" + number, number, "Lab X", SATURDAY.minusDays(10), SATURDAY.minusDays(3),
-                "Paciente " + number, "573001112233", "Monofocal", 1_000, price, slot, LabOrderStatus.DELIVERED,
+                "Paciente " + number, "573001112233", "Monofocal", 1_000L, price, slot, LabOrderStatus.DELIVERED,
                 "u-1", Instant.parse("2026-12-01T15:00:00Z"), "u-2", sellerId);
     }
 }

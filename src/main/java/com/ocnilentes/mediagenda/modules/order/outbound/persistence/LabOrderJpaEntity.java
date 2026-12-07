@@ -44,14 +44,14 @@ public class LabOrderJpaEntity {
     @Column(name = "lens_type", length = 120, nullable = false)
     private String lensType;
 
-    @Column(name = "cost", nullable = false)
-    private long cost;
+    @Column(name = "cost")
+    private Long cost;
 
     @Column(name = "price", nullable = false)
     private long price;
 
-    @Column(name = "profit", nullable = false)
-    private long profit;
+    @Column(name = "profit")
+    private Long profit;
 
     @Column(name = "storage_slot", length = 20)
     private String storageSlot;
@@ -136,7 +136,7 @@ public class LabOrderJpaEntity {
     }
 
     private void refreshDerivedFields() {
-        profit = price - cost;
+        profit = cost == null ? null : price - cost;
         searchText = TextNormalizer.forSearch(orderNumber + " " + patientName + " " + phone);
     }
 }

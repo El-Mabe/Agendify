@@ -109,6 +109,30 @@ class LabOrderServiceTest {
     }
 
     @Test
+    void costIsOptionalAndThenProfitIsUnknown() {
+        LabOrderService.NewOrder withoutCost = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.minusDays(4),
+                "Ana", "3001112233", "Monofocal", null, new BigDecimal("3000"), "4");
+
+        LabOrder saved = service.registerArrivals(List.of(withoutCost), "u-1").getFirst();
+
+        assertNull(saved.cost());
+        assertNull(saved.profit());
+        assertEquals(3000, saved.price());
+    }
+
+    @Test
+    void priceIsStillRequired() {
+        LabOrderService.NewOrder withoutPrice = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.minusDays(4),
+                "Ana", "3001112233", "Monofocal", new BigDecimal("1000"), null, "4");
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.registerArrivals(List.of(withoutPrice), "u-1"));
+
+        assertEquals("INVALID_AMOUNT", exception.getCode());
+        assertEquals("price", exception.getDetails().get("field"));
+    }
+
+    @Test
     void rejectsFutureSaleDateAndEmptyBatch() {
         LabOrderService.NewOrder future = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.plusDays(1),
                 "Ana", "3001112233", "Monofocal", BigDecimal.ONE, BigDecimal.TEN, null);
@@ -243,6 +267,6 @@ class LabOrderServiceTest {
 
     private static LabOrder existing(LabOrderStatus status) {
         return new LabOrder("o-1", "OC-7", "Lab X", TODAY.minusDays(4), TODAY, "Ana", "573001112233",
-                "Monofocal", 1000, 3000, "4", status, "u-1", null, null, null);
+                "Monofocal", 1000L, 3000, "4", status, "u-1", null, null, null);
     }
 }

@@ -180,6 +180,21 @@ class LabOrderControllerTest {
     }
 
     @Test
+    void createsOrderWithoutCost() throws Exception {
+        mockMvc.perform(post(BASE)
+                        .header("Authorization", bearer("lo-manager"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format("""
+                                {"orderNumber":"T6-1","laboratory":"Lab X","saleDate":"%s","patientName":"Ana",
+                                 "phone":"3001112233","lensType":"Monofocal","price":3000}
+                                """, SALE_DATE)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.price").value(3000))
+                .andExpect(jsonPath("$.cost").doesNotExist())
+                .andExpect(jsonPath("$.profit").doesNotExist());
+    }
+
+    @Test
     void emptyResultIsEmptyList() throws Exception {
         mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "no-such-order").header("Authorization", bearer("lo-manager")))
                 .andExpect(status().isOk())

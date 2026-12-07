@@ -233,7 +233,7 @@ class OrderNotificationServiceTest {
 
     private static LabOrder order(String phone, int daysAgo) {
         return new LabOrder("o-1", "OC-1", "Lab X", TODAY.minusDays(daysAgo + 5), TODAY.minusDays(daysAgo),
-                "ana pérez", phone, "Monofocal", 1000, 3000, null, LabOrderStatus.READY, "u-1", null, null, null);
+                "ana pérez", phone, "Monofocal", 1000L, 3000, null, LabOrderStatus.READY, "u-1", null, null, null);
     }
 
     private static OrderNotification sent(int stage, int daysAgo) {

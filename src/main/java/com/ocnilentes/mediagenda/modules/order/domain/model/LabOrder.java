@@ -12,7 +12,7 @@ public record LabOrder(
         String patientName,
         String phone,
         String lensType,
-        long cost,
+        Long cost,
         long price,
         String storageSlot,
         LabOrderStatus status,
@@ -22,8 +22,11 @@ public record LabOrder(
         String sellerId
 ) {
 
-    public long profit() {
-        return price - cost;
+    /**
+     * Price minus cost; null while the cost is unknown (it is optional when the order is registered).
+     */
+    public Long profit() {
+        return cost == null ? null : price - cost;
     }
 
     public LabOrder withStorageSlot(String value) {

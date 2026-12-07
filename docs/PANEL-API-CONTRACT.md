@@ -246,6 +246,8 @@ Order shape:
 ```
 
 - `status`: `READY | DELIVERED`. `deliveredAt` is present only once delivered.
+- `cost` is optional: an order can be registered with only its `price`. Then `cost` and `profit` are absent
+  (unknown, not zero). They will feed a later profit report.
 - `profit = price - cost`, computed by the server. `arrivalDate` is the registration day (Bogotá), set by the server.
 - `orderNumber` is stored in uppercase and is unique (`oc-7` and `OC-7` are the same order).
 - Amounts are whole Colombian pesos. `storageSlot` is optional (max 20 characters) while the order is
@@ -289,7 +291,7 @@ Errors carry `details.index` (0-based position in `orders`) and, when known, `de
 | 422 | `INVALID_PATIENT_NAME` | Missing or longer than 200 characters |
 | 422 | `INVALID_SALE_DATE` | Missing or in the future |
 | 422 | `INVALID_PHONE` | Not a valid phone number |
-| 422 | `INVALID_AMOUNT` | Cost or price not a whole number ≥ 0 (`details.field` says which) |
+| 422 | `INVALID_AMOUNT` | Price missing, or price/cost (when sent) not a whole number ≥ 0 (`details.field` says which) |
 | 422 | `INVALID_STORAGE_SLOT` | Longer than 20 characters |
 
 ### `POST /panel/orders`

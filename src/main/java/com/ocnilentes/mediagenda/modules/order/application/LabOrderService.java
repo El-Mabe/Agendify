@@ -226,7 +226,8 @@ public class LabOrderService {
         if (!WhatsappPhoneNormalizer.isLikelyPhone(order.phone())) {
             throw invalid("INVALID_PHONE", "Phone number is not valid.", index, number);
         }
-        long cost = validateAmount(order.cost(), "cost", index, number);
+        // El costo es opcional: se usará en un reporte de utilidad más adelante.
+        Long cost = order.cost() == null ? null : validateAmount(order.cost(), "cost", index, number);
         long price = validateAmount(order.price(), "price", index, number);
         return new LabOrder(
                 UUID.randomUUID().toString(),

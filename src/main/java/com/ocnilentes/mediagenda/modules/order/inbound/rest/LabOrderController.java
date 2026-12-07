@@ -129,9 +129,9 @@ public class LabOrderController {
             String patientName,
             String phone,
             String lensType,
-            long cost,
+            Long cost,
             long price,
-            long profit,
+            Long profit,
             String storageSlot,
             LabOrderStatus status,
             Instant deliveredAt

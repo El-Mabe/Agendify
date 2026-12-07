@@ -13,6 +13,8 @@ import com.ocnilentes.mediagenda.modules.auth.application.TokenService;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelRole;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelUser;
 import com.ocnilentes.mediagenda.modules.auth.domain.port.PanelUserRepository;
+import com.ocnilentes.mediagenda.modules.seller.domain.model.Seller;
+import com.ocnilentes.mediagenda.modules.seller.domain.port.SellerRepository;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,10 +43,14 @@ class LabOrderControllerTest {
     @Autowired
     private TokenService tokenService;
 
+    @Autowired
+    private SellerRepository sellerRepository;
+
     @BeforeEach
     void seedUsers() {
         saveIfMissing("lo-manager", PanelRole.ORDER_MANAGER);
         saveIfMissing("lo-receptionist", PanelRole.RECEPTIONIST);
+        sellerRepository.save(new Seller("lo-seller-7", "Vendedor Siete", "LO-7", true));
     }
 
     @Test
@@ -66,14 +72,23 @@ class LabOrderControllerTest {
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$[0].id");
 
-        patchOrder(id, "{\"storageSlot\":\"7\"}")
+        // La casilla 4 no es de ningún vendedor: no se puede entregar.
+        patchOrder(id, "{\"status\":\"DELIVERED\"}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("UNKNOWN_SLOT"));
+
+        patchOrder(id, "{\"storageSlot\":\"lo-7\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.storageSlot").value("7"));
+                .andExpect(jsonPath("$.storageSlot").value("lo-7"));
 
         patchOrder(id, "{\"status\":\"DELIVERED\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DELIVERED"))
                 .andExpect(jsonPath("$.deliveredAt").isNotEmpty());
+
+        patchOrder(id, "{\"storageSlot\":\"8\"}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("ORDER_LOCKED"));
 
         patchOrder(id, "{\"status\":\"READY\"}")
                 .andExpect(status().isUnprocessableContent())

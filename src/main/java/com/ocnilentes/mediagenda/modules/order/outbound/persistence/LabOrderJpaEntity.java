@@ -72,6 +72,9 @@ public class LabOrderJpaEntity {
     @Column(name = "delivered_by", length = 64)
     private String deliveredBy;
 
+    @Column(name = "seller_id", length = 64)
+    private String sellerId;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -103,18 +106,19 @@ public class LabOrderJpaEntity {
     }
 
     /**
-     * Only storage slot and delivery data change after an order arrives.
+     * Only storage slot, delivery data and seller change after an order arrives.
      */
     void applyMutableFields(LabOrder order) {
         storageSlot = order.storageSlot();
         status = order.status();
         deliveredAt = order.deliveredAt();
         deliveredBy = order.deliveredBy();
+        sellerId = order.sellerId();
     }
 
     LabOrder toDomain() {
         return new LabOrder(id, orderNumber, laboratory, saleDate, arrivalDate, patientName, phone, lensType,
-                cost, price, storageSlot, status, createdBy, deliveredAt, deliveredBy);
+                cost, price, storageSlot, status, createdBy, deliveredAt, deliveredBy, sellerId);
     }
 
     @PrePersist

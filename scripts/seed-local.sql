@@ -20,6 +20,7 @@ DELETE FROM appointment_events WHERE appointment_key LIKE 'seed-%';
 DELETE FROM appointment_sheet_sync WHERE appointment_id LIKE 'seed-%';
 DELETE FROM appointments WHERE id LIKE 'seed-%';
 DELETE FROM lab_orders WHERE id LIKE 'seed-%';
+DELETE FROM sellers WHERE id LIKE 'seed-%';
 DELETE FROM panel_users WHERE id LIKE 'seed-%';
 DELETE FROM patients WHERE cedula BETWEEN '1000000001' AND '1000000010';
 
@@ -69,6 +70,13 @@ SELECT cedula,
 FROM appointments
 WHERE id LIKE 'seed-%';
 
+-- Sellers: the slot of a delivered order says whose commission it is ------------------------------
+INSERT INTO sellers (id, name, storage_slot, active) VALUES
+    ('seed-sel-1', 'Carlos Ruiz',  '1', TRUE),
+    ('seed-sel-2', 'Laura Gómez',  '2', TRUE),
+    ('seed-sel-3', 'Pedro Sánchez', '3', TRUE),
+    ('seed-sel-4', 'Marta Ríos',   '4', TRUE);
+
 -- Lab orders: ready and delivered, different labs and arrival days -----------------------------
 INSERT INTO lab_orders (id, order_number, laboratory, sale_date, arrival_date, patient_name, phone, lens_type,
                         cost, price, profit, storage_slot, status, search_text, created_by,
@@ -96,6 +104,12 @@ UPDATE lab_orders
 SET search_text = lower(translate(order_number || ' ' || patient_name || ' ' || phone,
                                   'ÁÉÍÓÚÜÑáéíóúüñ', 'AEIOUUNaeiouun'))
 WHERE id LIKE 'seed-%';
+
+-- Entregadas: se atribuyen al vendedor de su casilla, como hace la app al entregar.
+UPDATE lab_orders o
+SET seller_id = s.id
+FROM sellers s
+WHERE o.id LIKE 'seed-%' AND o.status = 'DELIVERED' AND lower(o.storage_slot) = lower(s.storage_slot) AND s.active;
 
 -- Holidays (Colombia) to try SLOT_UNAVAILABLE
 INSERT INTO clinic_holidays (holiday_date) VALUES ('2026-12-08'), ('2026-12-25')

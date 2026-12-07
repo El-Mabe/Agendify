@@ -248,7 +248,8 @@ Order shape:
 - `status`: `READY | DELIVERED`. `deliveredAt` is present only once delivered.
 - `profit = price - cost`, computed by the server. `arrivalDate` is the registration day (Bogotá), set by the server.
 - `orderNumber` is stored in uppercase and is unique (`oc-7` and `OC-7` are the same order).
-- Amounts are whole Colombian pesos. `storageSlot` is optional (max 20 characters).
+- Amounts are whole Colombian pesos. `storageSlot` is optional (max 20 characters) while the order is
+  `READY`. It is the storage slot of the seller who sold it (see [Sellers](#sellers)).
 
 ### `GET /panel/orders?from=YYYY-MM-DD&to=YYYY-MM-DD&dateType=ARRIVAL&q=&status=`
 
@@ -303,10 +304,81 @@ error codes (`details.index` is always `0`). `201` with the created order.
 ```
 
 - Only `status` and `storageSlot` are accepted; any other field → `422 FIELD_NOT_EDITABLE` (`details.field`).
-- `READY → DELIVERED` records who delivered it and when. Sending the current status again is a no-op.
+- `READY → DELIVERED` records who delivered it and when, and fixes the seller who earns the commission: the
+  active seller whose `storageSlot` matches the order's (ignoring case). Sending the current status again is a no-op.
+  - No slot → `422 SLOT_REQUIRED`. No active seller with that slot → `422 UNKNOWN_SLOT` (`details.storageSlot`).
+  - A slot sent in the same request is applied first, so `{ "status": "DELIVERED", "storageSlot": "7" }` works.
+- Once delivered, `storageSlot` cannot change → `422 ORDER_LOCKED` (sending the same value is allowed).
 - `DELIVERED → READY` → `422 INVALID_STATUS_TRANSITION`.
 - Unknown status → `422 INVALID_STATUS`. Unknown id → `404 ORDER_NOT_FOUND`.
 - `200` with the updated order.
+
+## Sellers
+
+Roles: SUPER_ADMIN, ADMIN. `ORDER_MANAGER` may only `GET` the list (to pick a slot when registering orders).
+
+Each seller owns one storage slot ("casilla"); a delivered order with that slot earns them commission.
+
+```json
+{ "id": "s-1", "name": "Carlos", "storageSlot": "4", "active": true }
+```
+
+### `GET /panel/sellers`
+
+All sellers, active and inactive, by name.
+
+### `POST /panel/sellers`
+
+`{ "name": "Carlos", "storageSlot": "4", "active": true }` (`active` optional, default `true`). `201` with the seller.
+
+### `PATCH /panel/sellers/{id}`
+
+Any of `name`, `storageSlot`, `active`; fields not sent keep their value. `200` with the seller. Deactivate
+instead of deleting: orders already delivered keep their seller.
+
+| Status | Code | When |
+|---|---|---|
+| 404 | `SELLER_NOT_FOUND` | Unknown id |
+| 409 | `SLOT_TAKEN` | Another active seller already has that slot (ignoring case) |
+| 422 | `INVALID_SELLER_NAME` | Missing or longer than 120 characters |
+| 422 | `INVALID_STORAGE_SLOT` | Missing or longer than 20 characters |
+
+## Reports
+
+Roles: SUPER_ADMIN, ADMIN. Each report is a sub-path of `/panel/reports`.
+
+### `GET /panel/reports/commissions?weekOf=YYYY-MM-DD&rate=3`
+
+Weekly sales commission: `rate` percent of the sale `price` of every order **delivered** in the pay week.
+
+- The pay week runs **Saturday 00:00 to Friday 23:59** (Bogotá), by `deliveredAt`. Salespeople are paid on
+  Saturday for the week that closed the day before.
+- `weekOf` (optional): any day of the week to report; defaults to today.
+- `rate` (optional): percentage, `> 0` and `≤ 100`, up to two decimals. Defaults to `COMMISSION_DEFAULT_RATE`
+  (3). Invalid → `422 INVALID_RATE`.
+- Each order's commission is rounded half-up to whole pesos; totals add the rounded values.
+- The seller is the one fixed at delivery. Orders delivered before sellers existed are assigned by their
+  current slot; with no matching active seller they go to `unassigned`.
+
+```json
+{
+  "weekStart": "2026-11-28",
+  "weekEnd": "2026-12-04",
+  "rate": 3,
+  "totals": { "orders": 3, "sales": 430000, "commission": 12900 },
+  "sellers": [
+    { "sellerId": "s-1", "name": "Carlos", "storageSlot": "4", "orders": 2, "sales": 350000, "commission": 10500,
+      "items": [
+        { "orderId": "1b2c...", "orderNumber": "OC-7", "patientName": "Ana Pérez", "lensType": "Monofocal",
+          "storageSlot": "4", "price": 100000, "deliveredAt": "2026-12-01T15:00:00Z", "commission": 3000 }
+      ] }
+  ],
+  "unassigned": null
+}
+```
+
+`sellers` is ordered by name. `unassigned` has the same shape as a seller (with `sellerId`, `name` and
+`storageSlot` null), or is `null` when every order has a seller.
 
 ## Public order lookup
 

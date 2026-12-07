@@ -1,6 +1,7 @@
 package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
 
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -49,5 +50,11 @@ public interface SpringDataLabOrderRepository extends JpaRepository<LabOrderJpaE
     List<LabOrderJpaEntity> findByStatusAndArrivalDateGreaterThanEqualOrderByArrivalDateAsc(
             LabOrderStatus status,
             LocalDate from
+    );
+
+    List<LabOrderJpaEntity> findByStatusAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThanOrderByDeliveredAtAsc(
+            LabOrderStatus status,
+            Instant from,
+            Instant to
     );
 }

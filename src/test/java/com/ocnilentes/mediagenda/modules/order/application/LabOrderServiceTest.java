@@ -15,6 +15,8 @@ import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
+import com.ocnilentes.mediagenda.modules.seller.domain.model.Seller;
+import com.ocnilentes.mediagenda.modules.seller.domain.port.SellerRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -35,12 +37,15 @@ class LabOrderServiceTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 2);
 
     private final LabOrderRepository repository = mock(LabOrderRepository.class);
+    private final SellerRepository sellers = mock(SellerRepository.class);
     private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
     private LabOrderService service;
 
     @BeforeEach
     void setUp() {
-        service = new LabOrderService(repository, publisher, CLOCK);
+        service = new LabOrderService(repository, sellers, publisher, CLOCK);
+        when(sellers.findActiveBySlot("4")).thenReturn(Optional.of(new Seller("s-1", "Carlos", "4", true)));
+        when(sellers.findActiveBySlot("9")).thenReturn(Optional.empty());
         when(repository.findExistingOrderNumbers(anyCollection())).thenReturn(Set.of());
         when(repository.insertAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(repository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -124,6 +129,55 @@ class LabOrderServiceTest {
         assertEquals(CLOCK.instant(), updated.deliveredAt());
         assertEquals("u-2", updated.deliveredBy());
         assertEquals("4", updated.storageSlot());
+        assertEquals("s-1", updated.sellerId());
+    }
+
+    @Test
+    void deliveryUsesSlotSentInSameRequest() {
+        when(sellers.findActiveBySlot("7")).thenReturn(Optional.of(new Seller("s-7", "Luis", "7", true)));
+        when(repository.findById("o-1")).thenReturn(Optional.of(existing(LabOrderStatus.READY)));
+
+        LabOrder updated = service.update("o-1", new LabOrderService.OrderChanges("DELIVERED", true, " 7 "), "u-2");
+
+        assertEquals("7", updated.storageSlot());
+        assertEquals("s-7", updated.sellerId());
+    }
+
+    @Test
+    void cannotDeliverWithoutSlot() {
+        when(repository.findById("o-1")).thenReturn(Optional.of(existing(LabOrderStatus.READY)));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.update("o-1", new LabOrderService.OrderChanges("DELIVERED", true, ""), "u-2"));
+
+        assertEquals("SLOT_REQUIRED", exception.getCode());
+        verify(repository, never()).update(any());
+    }
+
+    @Test
+    void cannotDeliverWithSlotOfNoActiveSeller() {
+        when(repository.findById("o-1")).thenReturn(Optional.of(existing(LabOrderStatus.READY)));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.update("o-1", new LabOrderService.OrderChanges("DELIVERED", true, "9"), "u-2"));
+
+        assertEquals("UNKNOWN_SLOT", exception.getCode());
+        assertEquals("9", exception.getDetails().get("storageSlot"));
+        verify(repository, never()).update(any());
+    }
+
+    @Test
+    void deliveredOrderSlotIsLocked() {
+        when(repository.findById("o-1")).thenReturn(Optional.of(existing(LabOrderStatus.DELIVERED)));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.update("o-1", new LabOrderService.OrderChanges(null, true, "5"), "u-2"));
+
+        assertEquals("ORDER_LOCKED", exception.getCode());
+        verify(repository, never()).update(any());
+        // Reenviar la misma casilla no es un cambio.
+        assertEquals("4", service.update("o-1", new LabOrderService.OrderChanges(null, true, "4"), "u-2")
+                .storageSlot());
     }
 
     @Test
@@ -189,6 +243,6 @@ class LabOrderServiceTest {
 
     private static LabOrder existing(LabOrderStatus status) {
         return new LabOrder("o-1", "OC-7", "Lab X", TODAY.minusDays(4), TODAY, "Ana", "573001112233",
-                "Monofocal", 1000, 3000, "4", status, "u-1", null, null);
+                "Monofocal", 1000, 3000, "4", status, "u-1", null, null, null);
     }
 }

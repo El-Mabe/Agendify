@@ -3,6 +3,7 @@ package com.ocnilentes.mediagenda.modules.order.domain.port;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -37,4 +38,9 @@ public interface LabOrderRepository {
      * Orders still waiting to be picked up that arrived on or after the given date.
      */
     List<LabOrder> findReadyArrivedSince(LocalDate from);
+
+    /**
+     * Delivered orders whose delivery time is in [from, to), oldest delivery first.
+     */
+    List<LabOrder> findDeliveredBetween(Instant from, Instant to);
 }

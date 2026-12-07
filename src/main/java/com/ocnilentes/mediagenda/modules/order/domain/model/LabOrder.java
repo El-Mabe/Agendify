@@ -18,7 +18,8 @@ public record LabOrder(
         LabOrderStatus status,
         String createdBy,
         Instant deliveredAt,
-        String deliveredBy
+        String deliveredBy,
+        String sellerId
 ) {
 
     public long profit() {
@@ -27,11 +28,14 @@ public record LabOrder(
 
     public LabOrder withStorageSlot(String value) {
         return new LabOrder(id, orderNumber, laboratory, saleDate, arrivalDate, patientName, phone, lensType,
-                cost, price, value, status, createdBy, deliveredAt, deliveredBy);
+                cost, price, value, status, createdBy, deliveredAt, deliveredBy, sellerId);
     }
 
-    public LabOrder delivered(Instant at, String by) {
+    /**
+     * Marks the order delivered and fixes the seller who earns its commission.
+     */
+    public LabOrder delivered(Instant at, String by, String seller) {
         return new LabOrder(id, orderNumber, laboratory, saleDate, arrivalDate, patientName, phone, lensType,
-                cost, price, storageSlot, LabOrderStatus.DELIVERED, createdBy, at, by);
+                cost, price, storageSlot, LabOrderStatus.DELIVERED, createdBy, at, by, seller);
     }
 }

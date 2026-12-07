@@ -339,7 +339,7 @@ instead of deleting: orders already delivered keep their seller.
 | Status | Code | When |
 |---|---|---|
 | 404 | `SELLER_NOT_FOUND` | Unknown id |
-| 409 | `SLOT_TAKEN` | Another active seller already has that slot (ignoring case) |
+| 409 | `SELLER_SLOT_TAKEN` | Another active seller already has that slot (ignoring case) |
 | 422 | `INVALID_SELLER_NAME` | Missing or longer than 120 characters |
 | 422 | `INVALID_STORAGE_SLOT` | Missing or longer than 20 characters |
 

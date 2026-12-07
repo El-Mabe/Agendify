@@ -64,7 +64,7 @@ class ReportControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Otro\",\"storageSlot\":\"rc-1\"}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SLOT_TAKEN"));
+                .andExpect(jsonPath("$.code").value("SELLER_SLOT_TAKEN"));
 
         deliver("RC-A", 100_000);
         deliver("RC-B", 50_000);

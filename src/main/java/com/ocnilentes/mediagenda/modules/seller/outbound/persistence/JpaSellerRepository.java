@@ -50,7 +50,7 @@ public class JpaSellerRepository implements SellerRepository {
             return repository.saveAndFlush(entity).toDomain();
         } catch (DataIntegrityViolationException exception) {
             // Otra petición activó la misma casilla entre la validación y el guardado.
-            throw ApiException.conflict("SLOT_TAKEN", "Another active seller already has that storage slot.");
+            throw ApiException.conflict("SELLER_SLOT_TAKEN", "Another active seller already has that storage slot.");
         }
     }
 }

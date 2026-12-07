@@ -71,7 +71,7 @@ public class SellerService {
                 .filter(other -> !other.id().equals(seller.id()))
                 .ifPresent(other -> {
                     throw ApiException.conflict(
-                            "SLOT_TAKEN",
+                            "SELLER_SLOT_TAKEN",
                             "Another active seller already has that storage slot."
                     );
                 });

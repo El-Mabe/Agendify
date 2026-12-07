@@ -49,7 +49,7 @@ class SellerServiceTest {
                 () -> service.create(new SellerService.SellerCommand("Luis", "4", true)));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatus());
-        assertEquals("SLOT_TAKEN", exception.getCode());
+        assertEquals("SELLER_SLOT_TAKEN", exception.getCode());
         verify(repository, never()).save(any());
         // Inactivo sí puede compartir casilla (por ejemplo, el vendedor anterior de esa casilla).
         assertFalse(service.create(new SellerService.SellerCommand("Luis", "4", false)).active());

@@ -196,13 +196,13 @@ class LabOrderControllerTest {
 
     @Test
     void searchesAcrossAllDatesAndRejectsBadSort() throws Exception {
-        arrivals(order("T7-1", "Zoraida Quintero")).andExpect(status().isOk());
+        arrivals(order("T9-1", "Zoraida Quintero")).andExpect(status().isOk());
 
         mockMvc.perform(get(BASE).param("q", "zoraida quintero").param("sort", "ARRIVAL_ASC")
                         .header("Authorization", bearer("lo-manager")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].orderNumber").value("T7-1"));
+                .andExpect(jsonPath("$[0].orderNumber").value("T9-1"));
 
         mockMvc.perform(get(BASE).param("q", "zoraida").param("sort", "FOO")
                         .header("Authorization", bearer("lo-manager")))

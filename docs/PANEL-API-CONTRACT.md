@@ -253,18 +253,47 @@ Order shape:
 - Amounts are whole Colombian pesos. `storageSlot` is optional (max 20 characters) while the order is
   `READY`. It is the storage slot of the seller who sold it (see [Sellers](#sellers)).
 
-### `GET /panel/orders?from=YYYY-MM-DD&to=YYYY-MM-DD&dateType=ARRIVAL&q=&status=`
+### `GET /panel/orders?from=YYYY-MM-DD&to=YYYY-MM-DD&dateType=ARRIVAL&q=&status=&sort=`
 
-Orders are always fetched by date range, never all at once.
+Two modes:
 
-- `from` (required) and `to` (optional, defaults to `from`): inclusive range, max 31 days.
+**By date range** (`from` present). Same as always:
+
+- `from` and `to` (optional, defaults to `from`): inclusive range, max 31 days.
 - `dateType` (optional): which date the range applies to. `ARRIVAL` (default) = day the order arrived
   from the lab; `SALE` = day it was sold and sent to the lab.
 - `q` (optional): matches order number, patient name or phone, ignoring case and accents.
   A phone written with spaces or dashes is matched by its digits.
 - `status` (optional): `READY` or `DELIVERED`.
 - Newest first by the chosen date. No results → `200 []`.
-- Errors: `422 VALIDATION_ERROR` (missing `from` or bad value), `422 INVALID_RANGE`, `422 RANGE_TOO_LARGE`.
+- Errors: `422 VALIDATION_ERROR` (bad value), `422 INVALID_RANGE`, `422 RANGE_TOO_LARGE`.
+
+**Across all dates** (no `from`). For the global search and the list of orders waiting to be picked up:
+
+- Needs `q` or `status` (or both). Neither → `422 VALIDATION_ERROR`.
+- `q`, once normalized (lowercase, no accents, a phone reduced to its digits), must have at least 3
+  characters → otherwise `422 QUERY_TOO_SHORT`.
+- `to` or `dateType` without `from` → `422 VALIDATION_ERROR`.
+- Sorted by arrival date: `sort=ARRIVAL_DESC` (default, newest first) or `sort=ARRIVAL_ASC` (oldest first,
+  for the pending list). Ties: most recently created first. Unknown `sort` → `422 VALIDATION_ERROR`.
+  `sort` is ignored in the date range mode.
+- At most **50** orders. Exactly 50 means there may be more: the panel asks the user to narrow the search.
+- Same order shape and `q`/`status` rules as the date range mode.
+
+### `GET /panel/orders/summary`
+
+Counters for the header of the orders screen. Roles: same as the other order endpoints.
+
+```json
+// 200
+{ "pending": 63, "overdue": 5, "overdueDays": 7, "oldestPendingArrival": "2026-12-01" }
+```
+
+- `pending`: orders with status `READY`, any date.
+- `overdue`: `READY` orders that arrived `overdueDays` or more days ago (Bogotá), i.e.
+  `arrivalDate <= today - overdueDays`. `overdueDays` is the last pickup reminder day
+  (`ORDER_REMINDER_DAYS`, default `3,7` → 7); 7 if no reminders are configured.
+- `oldestPendingArrival`: earliest `arrivalDate` among `READY` orders; `null` when `pending` is 0.
 
 ### `POST /panel/orders/arrivals`
 
@@ -274,11 +303,22 @@ The "Finish" button of the daily sheet. All or nothing: if one order fails, none
 // request
 { "orders": [
   { "orderNumber": "OC-8", "laboratory": "Lab X", "saleDate": "2026-11-28", "patientName": "...",
-    "phone": "...", "lensType": "...", "cost": 1000, "price": 3000, "storageSlot": "5" }
+    "phone": "...", "lensType": "...", "cost": 1000, "price": 3000, "storageSlot": "5" },
+  { "orderNumber": "OC-9", "laboratory": "Lab X", "saleDate": "2026-11-28", "patientName": "...",
+    "phone": "...", "lensType": "...", "price": 3000, "storageSlot": "7", "status": "DELIVERED" }
 ] }
 // 200
-{ "received": 1 }
+{ "received": 2, "delivered": 1, "noticeStatus": "SENDING", "noticesAt": null }
 ```
+
+- `status` (optional, per order): `READY` (default) or `DELIVERED`.
+- `DELIVERED` = the patient picked it up before it was registered. It is saved already delivered, in the
+  same transaction, exactly as `PATCH` → `DELIVERED` would do: `deliveredAt` = now, `deliveredBy` = the user,
+  and the seller who earns the commission = the active seller whose `storageSlot` matches (ignoring case).
+  **No WhatsApp notice or reminder is ever sent for it.**
+- `received`: orders saved. `delivered`: how many of them were saved as `DELIVERED`.
+- `noticeStatus` / `noticesAt` refer to the `READY` orders of the batch: `SENDING` (now), `SCHEDULED`
+  (at `noticesAt`, Bogotá time), `DISABLED` (notices off), or `NONE` when the batch has no `READY` order.
 
 Errors carry `details.index` (0-based position in `orders`) and, when known, `details.orderNumber`:
 
@@ -293,6 +333,9 @@ Errors carry `details.index` (0-based position in `orders`) and, when known, `de
 | 422 | `INVALID_PHONE` | Not a valid phone number |
 | 422 | `INVALID_AMOUNT` | Price missing, or price/cost (when sent) not a whole number ≥ 0 (`details.field` says which) |
 | 422 | `INVALID_STORAGE_SLOT` | Longer than 20 characters |
+| 422 | `INVALID_STATUS` | `status` is not `READY` or `DELIVERED` |
+| 422 | `SLOT_REQUIRED` | `DELIVERED` without `storageSlot` |
+| 422 | `UNKNOWN_SLOT` | `DELIVERED` and no active seller has that slot (`details.storageSlot`) |
 
 ### `POST /panel/orders`
 

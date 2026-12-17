@@ -3,6 +3,7 @@ package com.ocnilentes.mediagenda.modules.order.outbound.persistence;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ocnilentes.mediagenda.bootstrap.MediAgendaApplication;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
@@ -130,6 +131,38 @@ class PostgresLabOrderRepositoryTest {
                 .stream().map(LabOrder::orderNumber).toList());
         // El fin es exclusivo: una entrega justo en el límite es de la semana siguiente.
         assertEquals(0, repository.findDeliveredBetween(deliveredAt.minusSeconds(60), deliveredAt).size());
+    }
+
+    @Test
+    void searchesAllDatesSortedByArrivalWithLimit() {
+        LabOrder older = order("OC-0", "Ana Antigua");
+        repository.insertAll(List.of(new LabOrder(older.id(), older.orderNumber(), older.laboratory(), SALE,
+                ARRIVAL.minusDays(10), older.patientName(), older.phone(), older.lensType(), older.cost(),
+                older.price(), older.storageSlot(), older.status(), older.createdBy(), null, null, null)));
+
+        assertEquals("OC-0", repository.searchAllDates(null, LabOrderStatus.READY, true, 50)
+                .getFirst().orderNumber());
+        assertEquals(3, repository.searchAllDates(null, LabOrderStatus.READY, false, 50).size());
+        assertEquals("OC-0", repository.searchAllDates(null, null, false, 50).getLast().orderNumber());
+        assertEquals(List.of("OC-0"), repository.searchAllDates("antigua", null, false, 50).stream()
+                .map(LabOrder::orderNumber).toList());
+        assertEquals(1, repository.searchAllDates(null, null, false, 1).size());
+        assertEquals(0, repository.searchAllDates(null, LabOrderStatus.DELIVERED, false, 50).size());
+    }
+
+    @Test
+    void countsPendingOrdersAndOldestArrival() {
+        LabOrder order = repository.findByOrderNumber("OC-1").orElseThrow();
+        repository.update(order.delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1", null));
+
+        assertEquals(1, repository.countByStatus(LabOrderStatus.READY));
+        assertEquals(1, repository.countReadyArrivedOnOrBefore(ARRIVAL));
+        assertEquals(0, repository.countReadyArrivedOnOrBefore(ARRIVAL.minusDays(1)));
+        assertEquals(ARRIVAL, repository.oldestReadyArrival().orElseThrow());
+
+        repository.update(repository.findByOrderNumber("OC-2").orElseThrow()
+                .delivered(Instant.parse("2026-12-03T15:00:00Z"), "u-1", null));
+        assertTrue(repository.oldestReadyArrival().isEmpty());
     }
 
     @Test

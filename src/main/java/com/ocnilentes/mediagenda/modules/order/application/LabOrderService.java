@@ -142,7 +142,14 @@ public class LabOrderService {
         }
 
         List<LabOrder> saved = repository.insertAll(validated);
-        eventPublisher.publishEvent(new LabOrdersArrivedEvent(saved.stream().map(LabOrder::id).toList()));
+        // Solo las órdenes listas se avisan; las ya entregadas nunca reciben WhatsApp.
+        List<String> readyIds = saved.stream()
+                .filter(order -> order.status() == LabOrderStatus.READY)
+                .map(LabOrder::id)
+                .toList();
+        if (!readyIds.isEmpty()) {
+            eventPublisher.publishEvent(new LabOrdersArrivedEvent(readyIds));
+        }
         return saved;
     }
 
@@ -178,24 +185,42 @@ public class LabOrderService {
                     "A delivered order cannot go back to ready."
             );
         }
-        return order.delivered(clock.instant(), userId, sellerFor(order).id());
+        return order.delivered(clock.instant(), userId, sellerFor(order.storageSlot()).id());
     }
 
     /**
-     * The active seller who owns the order's storage slot; an order cannot be delivered without one.
+     * The active seller who owns the storage slot; an order cannot be delivered without one.
      */
-    private Seller sellerFor(LabOrder order) {
-        if (!StringUtils.hasText(order.storageSlot())) {
+    private Seller sellerFor(String storageSlot) {
+        if (!StringUtils.hasText(storageSlot)) {
             throw ApiException.unprocessable(
                     "SLOT_REQUIRED",
                     "Assign the seller's storage slot before delivering the order."
             );
         }
-        return sellerRepository.findActiveBySlot(order.storageSlot())
+        return sellerRepository.findActiveBySlot(storageSlot)
                 .orElseThrow(() -> ApiException.unprocessable(
                         "UNKNOWN_SLOT",
-                        "No active seller has storage slot " + order.storageSlot() + "."
-                ).withDetails(Map.of("storageSlot", order.storageSlot())));
+                        "No active seller has storage slot " + storageSlot + "."
+                ).withDetails(Map.of("storageSlot", storageSlot)));
+    }
+
+    /**
+     * Status of a new order (READY when not sent); a DELIVERED one gets its seller now.
+     */
+    private LabOrder applyArrivalStatus(LabOrder order, String requested, int index, String userId) {
+        try {
+            if (requested == null || parseStatus(requested) == LabOrderStatus.READY) {
+                return order;
+            }
+            return order.delivered(clock.instant(), userId, sellerFor(order.storageSlot()).id());
+        } catch (ApiException exception) {
+            Map<String, Object> details = details(index, order.orderNumber(), null);
+            if (exception.getDetails() != null) {
+                details.putAll(exception.getDetails());
+            }
+            throw exception.withDetails(details);
+        }
     }
 
     private static LabOrderStatus parseStatus(String value) {
@@ -229,7 +254,7 @@ public class LabOrderService {
         // El costo es opcional: se usará en un reporte de utilidad más adelante.
         Long cost = order.cost() == null ? null : validateAmount(order.cost(), "cost", index, number);
         long price = validateAmount(order.price(), "price", index, number);
-        return new LabOrder(
+        LabOrder created = new LabOrder(
                 UUID.randomUUID().toString(),
                 number,
                 laboratory,
@@ -247,6 +272,7 @@ public class LabOrderService {
                 null,
                 null
         );
+        return applyArrivalStatus(created, order.status(), index, userId);
     }
 
     private static long validateAmount(BigDecimal amount, String field, int index, String number) {
@@ -330,7 +356,8 @@ public class LabOrderService {
             String lensType,
             BigDecimal cost,
             BigDecimal price,
-            String storageSlot
+            String storageSlot,
+            String status
     ) {
     }
 

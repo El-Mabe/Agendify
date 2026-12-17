@@ -71,8 +71,12 @@ public class LabOrderController {
             @RequestBody ArrivalsRequest request
     ) {
         List<LabOrder> saved = service.registerArrivals(request.orders(), jwt.getSubject());
+        int delivered = (int) saved.stream().filter(order -> order.status() == LabOrderStatus.DELIVERED).count();
+        if (delivered == saved.size()) {
+            return new ArrivalsResponse(saved.size(), delivered, "NONE", null);
+        }
         OrderNotificationService.NoticeSchedule notices = notificationService.nextNotices();
-        return new ArrivalsResponse(saved.size(), notices.status(), notices.at());
+        return new ArrivalsResponse(saved.size(), delivered, notices.status(), notices.at());
     }
 
     @PatchMapping("/{id}")
@@ -113,10 +117,10 @@ public class LabOrderController {
 
     /**
      * {@code noticeStatus}: SENDING (WhatsApp notices go out now), SCHEDULED (at {@code noticesAt}, Bogotá
-     * time: Sunday, holiday or after hours) or DISABLED.
+     * time: Sunday, holiday or after hours), DISABLED, or NONE when every order was saved already delivered.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record ArrivalsResponse(int received, String noticeStatus, LocalDateTime noticesAt) {
+    public record ArrivalsResponse(int received, int delivered, String noticeStatus, LocalDateTime noticesAt) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

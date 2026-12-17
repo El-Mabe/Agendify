@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
@@ -111,7 +112,7 @@ class LabOrderServiceTest {
     @Test
     void costIsOptionalAndThenProfitIsUnknown() {
         LabOrderService.NewOrder withoutCost = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.minusDays(4),
-                "Ana", "3001112233", "Monofocal", null, new BigDecimal("3000"), "4");
+                "Ana", "3001112233", "Monofocal", null, new BigDecimal("3000"), "4", null);
 
         LabOrder saved = service.registerArrivals(List.of(withoutCost), "u-1").getFirst();
 
@@ -123,7 +124,7 @@ class LabOrderServiceTest {
     @Test
     void priceIsStillRequired() {
         LabOrderService.NewOrder withoutPrice = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.minusDays(4),
-                "Ana", "3001112233", "Monofocal", new BigDecimal("1000"), null, "4");
+                "Ana", "3001112233", "Monofocal", new BigDecimal("1000"), null, "4", null);
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> service.registerArrivals(List.of(withoutPrice), "u-1"));
@@ -135,12 +136,79 @@ class LabOrderServiceTest {
     @Test
     void rejectsFutureSaleDateAndEmptyBatch() {
         LabOrderService.NewOrder future = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.plusDays(1),
-                "Ana", "3001112233", "Monofocal", BigDecimal.ONE, BigDecimal.TEN, null);
+                "Ana", "3001112233", "Monofocal", BigDecimal.ONE, BigDecimal.TEN, null, null);
 
         assertEquals("INVALID_SALE_DATE", assertThrows(ApiException.class,
                 () -> service.registerArrivals(List.of(future), "u-1")).getCode());
         assertEquals("EMPTY_BATCH", assertThrows(ApiException.class,
                 () -> service.registerArrivals(List.of(), "u-1")).getCode());
+    }
+
+    @Test
+    void registersOrderAlreadyDeliveredWithItsSeller() {
+        LabOrder saved = service.registerArrivals(List.of(order("OC-8", "1000", "4", "delivered")), "u-1")
+                .getFirst();
+
+        assertEquals(LabOrderStatus.DELIVERED, saved.status());
+        assertEquals(TODAY, saved.arrivalDate());
+        assertEquals(CLOCK.instant(), saved.deliveredAt());
+        assertEquals("u-1", saved.deliveredBy());
+        assertEquals("s-1", saved.sellerId());
+        verify(publisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void defaultStatusIsReady() {
+        LabOrder saved = service.registerArrivals(List.of(order("OC-8", "1000", "4", null)), "u-1").getFirst();
+        LabOrder explicit = service.registerArrivals(List.of(order("OC-9", "1000", null, " ready ")), "u-1")
+                .getFirst();
+
+        assertEquals(LabOrderStatus.READY, saved.status());
+        assertNull(saved.deliveredAt());
+        assertEquals(LabOrderStatus.READY, explicit.status());
+    }
+
+    @Test
+    void mixedBatchNotifiesOnlyReadyOrders() {
+        List<LabOrder> saved = service.registerArrivals(
+                List.of(order("OC-8", "1000"), order("OC-9", "1000", "4", "DELIVERED")), "u-1");
+
+        ArgumentCaptor<LabOrdersArrivedEvent> event = ArgumentCaptor.forClass(LabOrdersArrivedEvent.class);
+        verify(publisher).publishEvent(event.capture());
+        assertEquals(List.of(saved.getFirst().id()), event.getValue().orderIds());
+    }
+
+    @Test
+    void deliveredOnArrivalRequiresSlot() {
+        ApiException exception = assertThrows(ApiException.class, () -> service.registerArrivals(
+                List.of(order("OC-8", "1000"), order("OC-9", "1000", " ", "DELIVERED")), "u-1"));
+
+        assertEquals("SLOT_REQUIRED", exception.getCode());
+        assertEquals(1, exception.getDetails().get("index"));
+        assertEquals("OC-9", exception.getDetails().get("orderNumber"));
+        verify(repository, never()).insertAll(any());
+    }
+
+    @Test
+    void deliveredOnArrivalRequiresActiveSellerSlot() {
+        ApiException exception = assertThrows(ApiException.class, () -> service.registerArrivals(
+                List.of(order("OC-8", "1000", "9", "DELIVERED")), "u-1"));
+
+        assertEquals("UNKNOWN_SLOT", exception.getCode());
+        assertEquals(0, exception.getDetails().get("index"));
+        assertEquals("OC-8", exception.getDetails().get("orderNumber"));
+        assertEquals("9", exception.getDetails().get("storageSlot"));
+        verify(repository, never()).insertAll(any());
+    }
+
+    @Test
+    void rejectsUnknownArrivalStatus() {
+        ApiException exception = assertThrows(ApiException.class, () -> service.registerArrivals(
+                List.of(order("OC-8", "1000", "4", "LOST")), "u-1"));
+
+        assertEquals("INVALID_STATUS", exception.getCode());
+        assertEquals(0, exception.getDetails().get("index"));
+        assertEquals("OC-8", exception.getDetails().get("orderNumber"));
     }
 
     @Test
@@ -261,8 +329,12 @@ class LabOrderServiceTest {
     }
 
     private static LabOrderService.NewOrder order(String number, String cost) {
+        return order(number, cost, "4", null);
+    }
+
+    private static LabOrderService.NewOrder order(String number, String cost, String slot, String status) {
         return new LabOrderService.NewOrder(number, "Lab X", TODAY.minusDays(4), "Ana Pérez", "300 111 2233",
-                "Monofocal", new BigDecimal(cost), new BigDecimal("3000"), "4");
+                "Monofocal", new BigDecimal(cost), new BigDecimal("3000"), slot, status);
     }
 
     private static LabOrder existing(LabOrderStatus status) {

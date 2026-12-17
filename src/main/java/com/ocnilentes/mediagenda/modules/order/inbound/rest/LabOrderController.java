@@ -6,6 +6,7 @@ import com.ocnilentes.mediagenda.modules.order.application.OrderNotificationServ
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderSort;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import com.ocnilentes.mediagenda.shared.exception.PanelApi;
 import java.time.Instant;
@@ -47,13 +48,19 @@ public class LabOrderController {
 
     @GetMapping
     public List<OrderResponse> search(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) OrderDateType dateType,
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) LabOrderStatus status
+            @RequestParam(required = false) LabOrderStatus status,
+            @RequestParam(required = false) OrderSort sort
     ) {
-        return service.search(dateType, from, to, q, status).stream().map(OrderResponse::from).toList();
+        return service.search(dateType, from, to, q, status, sort).stream().map(OrderResponse::from).toList();
+    }
+
+    @GetMapping("/summary")
+    public LabOrderService.OrdersSummary summary() {
+        return service.summary();
     }
 
     @PostMapping

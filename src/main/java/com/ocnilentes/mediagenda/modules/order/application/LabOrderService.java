@@ -3,10 +3,12 @@ package com.ocnilentes.mediagenda.modules.order.application;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderSort;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
 import com.ocnilentes.mediagenda.modules.seller.domain.model.Seller;
 import com.ocnilentes.mediagenda.modules.seller.domain.port.SellerRepository;
 import com.ocnilentes.mediagenda.modules.whatsapp.application.WhatsappPhoneNormalizer;
+import com.ocnilentes.mediagenda.shared.config.OrderNotificationProperties;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import com.ocnilentes.mediagenda.shared.util.TextNormalizer;
 import java.math.BigDecimal;
@@ -35,44 +37,56 @@ public class LabOrderService {
 
     static final int MAX_BATCH_SIZE = 200;
     static final int MAX_RANGE_DAYS = 31;
+    static final int MAX_ALL_DATES_RESULTS = 50;
+    static final int MIN_QUERY_LENGTH = 3;
+    static final int DEFAULT_OVERDUE_DAYS = 7;
     private static final ZoneId CLINIC_ZONE = ZoneId.of("America/Bogota");
     private static final BigDecimal MAX_AMOUNT = BigDecimal.valueOf(1_000_000_000L);
 
     private final LabOrderRepository repository;
     private final SellerRepository sellerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final OrderNotificationProperties notificationProperties;
     private final Clock clock;
 
     @Autowired
     public LabOrderService(
             LabOrderRepository repository,
             SellerRepository sellerRepository,
-            ApplicationEventPublisher eventPublisher
+            ApplicationEventPublisher eventPublisher,
+            OrderNotificationProperties notificationProperties
     ) {
-        this(repository, sellerRepository, eventPublisher, Clock.system(CLINIC_ZONE));
+        this(repository, sellerRepository, eventPublisher, notificationProperties, Clock.system(CLINIC_ZONE));
     }
 
     LabOrderService(
             LabOrderRepository repository,
             SellerRepository sellerRepository,
             ApplicationEventPublisher eventPublisher,
+            OrderNotificationProperties notificationProperties,
             Clock clock
     ) {
         this.repository = repository;
         this.sellerRepository = sellerRepository;
         this.eventPublisher = eventPublisher;
+        this.notificationProperties = notificationProperties;
         this.clock = clock;
     }
 
+    /**
+     * With {@code from}: orders in a date range. Without it: orders of any date matching {@code query} and/or
+     * {@code status}, by arrival date ({@code sort}), at most {@link #MAX_ALL_DATES_RESULTS}.
+     */
     public List<LabOrder> search(
             OrderDateType dateType,
             LocalDate from,
             LocalDate to,
             String query,
-            LabOrderStatus status
+            LabOrderStatus status,
+            OrderSort sort
     ) {
         if (from == null) {
-            throw ApiException.unprocessable("VALIDATION_ERROR", "The 'from' date is required.");
+            return searchAllDates(dateType, to, query, status, sort);
         }
         LocalDate end = to == null ? from : to;
         if (end.isBefore(from)) {
@@ -86,6 +100,56 @@ public class LabOrderService {
         }
         OrderDateType type = dateType == null ? OrderDateType.ARRIVAL : dateType;
         return repository.search(type, from, end, normalizeQuery(query), status);
+    }
+
+    private List<LabOrder> searchAllDates(
+            OrderDateType dateType,
+            LocalDate to,
+            String query,
+            LabOrderStatus status,
+            OrderSort sort
+    ) {
+        if (to != null || dateType != null) {
+            throw ApiException.unprocessable("VALIDATION_ERROR", "'to' and 'dateType' require a 'from' date.");
+        }
+        String normalized = normalizeQuery(query);
+        if (normalized == null && status == null) {
+            throw ApiException.unprocessable("VALIDATION_ERROR", "Send a 'from' date, a query or a status.");
+        }
+        if (normalized != null && normalized.length() < MIN_QUERY_LENGTH) {
+            throw ApiException.unprocessable(
+                    "QUERY_TOO_SHORT",
+                    "The query must have at least " + MIN_QUERY_LENGTH + " characters."
+            );
+        }
+        boolean oldestFirst = sort == OrderSort.ARRIVAL_ASC;
+        return repository.searchAllDates(normalized, status, oldestFirst, MAX_ALL_DATES_RESULTS);
+    }
+
+    /**
+     * Orders waiting to be picked up, and how many of them are overdue (arrived {@code overdueDays} or more
+     * days ago, Bogotá time).
+     */
+    public OrdersSummary summary() {
+        List<Integer> reminderDays = notificationProperties.reminderDays();
+        // Vencida = ya pasó el último recordatorio de recogida.
+        int overdueDays = reminderDays == null || reminderDays.isEmpty()
+                ? DEFAULT_OVERDUE_DAYS
+                : reminderDays.getLast();
+        LocalDate cutoff = LocalDate.now(clock).minusDays(overdueDays);
+        long pending = repository.countByStatus(LabOrderStatus.READY);
+        if (pending == 0) {
+            return new OrdersSummary(0, 0, overdueDays, null);
+        }
+        return new OrdersSummary(
+                pending,
+                repository.countReadyArrivedOnOrBefore(cutoff),
+                overdueDays,
+                repository.oldestReadyArrival().orElse(null)
+        );
+    }
+
+    public record OrdersSummary(long pending, long overdue, int overdueDays, LocalDate oldestPendingArrival) {
     }
 
     /**

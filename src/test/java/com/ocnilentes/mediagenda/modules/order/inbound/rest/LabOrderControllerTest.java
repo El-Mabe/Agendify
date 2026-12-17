@@ -195,6 +195,41 @@ class LabOrderControllerTest {
     }
 
     @Test
+    void searchesAcrossAllDatesAndRejectsBadSort() throws Exception {
+        arrivals(order("T7-1", "Zoraida Quintero")).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE).param("q", "zoraida quintero").param("sort", "ARRIVAL_ASC")
+                        .header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].orderNumber").value("T7-1"));
+
+        mockMvc.perform(get(BASE).param("q", "zoraida").param("sort", "FOO")
+                        .header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(get(BASE).param("q", "zo").header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("QUERY_TOO_SHORT"));
+    }
+
+    @Test
+    void summaryCountsPendingOrders() throws Exception {
+        arrivals(order("T8-1", "Ana")).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE + "/summary").header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pending").isNumber())
+                .andExpect(jsonPath("$.overdue").isNumber())
+                .andExpect(jsonPath("$.overdueDays").value(7))
+                .andExpect(jsonPath("$.oldestPendingArrival").isString());
+
+        mockMvc.perform(get(BASE + "/summary").header("Authorization", bearer("lo-receptionist")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void emptyResultIsEmptyList() throws Exception {
         mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "no-such-order").header("Authorization", bearer("lo-manager")))
                 .andExpect(status().isOk())

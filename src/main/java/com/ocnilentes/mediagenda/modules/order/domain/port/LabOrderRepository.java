@@ -24,6 +24,24 @@ public interface LabOrderRepository {
             LabOrderStatus status
     );
 
+    /**
+     * Orders of any date matching the query and status, by arrival date (oldest or newest first), at most
+     * {@code limit}. A null query or status means any.
+     */
+    List<LabOrder> searchAllDates(String normalizedQuery, LabOrderStatus status, boolean oldestFirst, int limit);
+
+    long countByStatus(LabOrderStatus status);
+
+    /**
+     * Orders still waiting to be picked up that arrived on or before the given date.
+     */
+    long countReadyArrivedOnOrBefore(LocalDate date);
+
+    /**
+     * Earliest arrival date among orders still waiting to be picked up.
+     */
+    Optional<LocalDate> oldestReadyArrival();
+
     Optional<LabOrder> findById(String id);
 
     Optional<LabOrder> findByOrderNumber(String orderNumber);

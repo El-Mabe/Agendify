@@ -58,6 +58,7 @@ class LabOrderControllerTest {
         arrivals(order("T1-1", "Ana Pérez"), order("T1-2", "Luis Gómez"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.received").value(2))
+                .andExpect(jsonPath("$.delivered").value(0))
                 .andExpect(jsonPath("$.noticeStatus").value("DISABLED"))
                 .andExpect(jsonPath("$.noticesAt").doesNotExist());
 
@@ -97,6 +98,30 @@ class LabOrderControllerTest {
         mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "T1-").param("status", "DELIVERED")
                         .header("Authorization", bearer("lo-manager")))
                 .andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    @Test
+    void registersOrdersAlreadyDelivered() throws Exception {
+        String delivered = order("T7-1", "Ana").replace("\"storageSlot\":\"4\"",
+                "\"storageSlot\":\"lo-7\",\"status\":\"DELIVERED\"");
+        arrivals(delivered)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.received").value(1))
+                .andExpect(jsonPath("$.delivered").value(1))
+                .andExpect(jsonPath("$.noticeStatus").value("NONE"))
+                .andExpect(jsonPath("$.noticesAt").doesNotExist());
+
+        mockMvc.perform(get(BASE).param("from", TODAY.toString()).param("q", "T7-1").header("Authorization", bearer("lo-manager")))
+                .andExpect(jsonPath("$[0].status").value("DELIVERED"))
+                .andExpect(jsonPath("$[0].deliveredAt").isNotEmpty());
+
+        // Entregada sin casilla de un vendedor activo: se rechaza todo el lote.
+        String unknownSlot = order("T7-3", "Luis").replace("\"storageSlot\":\"4\"", "\"status\":\"DELIVERED\"");
+        arrivals(order("T7-2", "Ana"), unknownSlot)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("SLOT_REQUIRED"))
+                .andExpect(jsonPath("$.details.index").value(1))
+                .andExpect(jsonPath("$.details.orderNumber").value("T7-3"));
     }
 
     @Test
@@ -192,6 +217,41 @@ class LabOrderControllerTest {
                 .andExpect(jsonPath("$.price").value(3000))
                 .andExpect(jsonPath("$.cost").doesNotExist())
                 .andExpect(jsonPath("$.profit").doesNotExist());
+    }
+
+    @Test
+    void searchesAcrossAllDatesAndRejectsBadSort() throws Exception {
+        arrivals(order("T9-1", "Zoraida Quintero")).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE).param("q", "zoraida quintero").param("sort", "ARRIVAL_ASC")
+                        .header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].orderNumber").value("T9-1"));
+
+        mockMvc.perform(get(BASE).param("q", "zoraida").param("sort", "FOO")
+                        .header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(get(BASE).param("q", "zo").header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("QUERY_TOO_SHORT"));
+    }
+
+    @Test
+    void summaryCountsPendingOrders() throws Exception {
+        arrivals(order("T8-1", "Ana")).andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE + "/summary").header("Authorization", bearer("lo-manager")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pending").isNumber())
+                .andExpect(jsonPath("$.overdue").isNumber())
+                .andExpect(jsonPath("$.overdueDays").value(7))
+                .andExpect(jsonPath("$.oldestPendingArrival").isString());
+
+        mockMvc.perform(get(BASE + "/summary").header("Authorization", bearer("lo-receptionist")))
+                .andExpect(status().isForbidden());
     }
 
     @Test

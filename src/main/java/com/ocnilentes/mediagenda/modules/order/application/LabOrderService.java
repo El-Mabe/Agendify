@@ -3,10 +3,12 @@ package com.ocnilentes.mediagenda.modules.order.application;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderSort;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
 import com.ocnilentes.mediagenda.modules.seller.domain.model.Seller;
 import com.ocnilentes.mediagenda.modules.seller.domain.port.SellerRepository;
 import com.ocnilentes.mediagenda.modules.whatsapp.application.WhatsappPhoneNormalizer;
+import com.ocnilentes.mediagenda.shared.config.OrderNotificationProperties;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import com.ocnilentes.mediagenda.shared.util.TextNormalizer;
 import java.math.BigDecimal;
@@ -35,44 +37,56 @@ public class LabOrderService {
 
     static final int MAX_BATCH_SIZE = 200;
     static final int MAX_RANGE_DAYS = 31;
+    static final int MAX_ALL_DATES_RESULTS = 50;
+    static final int MIN_QUERY_LENGTH = 3;
+    static final int DEFAULT_OVERDUE_DAYS = 7;
     private static final ZoneId CLINIC_ZONE = ZoneId.of("America/Bogota");
     private static final BigDecimal MAX_AMOUNT = BigDecimal.valueOf(1_000_000_000L);
 
     private final LabOrderRepository repository;
     private final SellerRepository sellerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final OrderNotificationProperties notificationProperties;
     private final Clock clock;
 
     @Autowired
     public LabOrderService(
             LabOrderRepository repository,
             SellerRepository sellerRepository,
-            ApplicationEventPublisher eventPublisher
+            ApplicationEventPublisher eventPublisher,
+            OrderNotificationProperties notificationProperties
     ) {
-        this(repository, sellerRepository, eventPublisher, Clock.system(CLINIC_ZONE));
+        this(repository, sellerRepository, eventPublisher, notificationProperties, Clock.system(CLINIC_ZONE));
     }
 
     LabOrderService(
             LabOrderRepository repository,
             SellerRepository sellerRepository,
             ApplicationEventPublisher eventPublisher,
+            OrderNotificationProperties notificationProperties,
             Clock clock
     ) {
         this.repository = repository;
         this.sellerRepository = sellerRepository;
         this.eventPublisher = eventPublisher;
+        this.notificationProperties = notificationProperties;
         this.clock = clock;
     }
 
+    /**
+     * With {@code from}: orders in a date range. Without it: orders of any date matching {@code query} and/or
+     * {@code status}, by arrival date ({@code sort}), at most {@link #MAX_ALL_DATES_RESULTS}.
+     */
     public List<LabOrder> search(
             OrderDateType dateType,
             LocalDate from,
             LocalDate to,
             String query,
-            LabOrderStatus status
+            LabOrderStatus status,
+            OrderSort sort
     ) {
         if (from == null) {
-            throw ApiException.unprocessable("VALIDATION_ERROR", "The 'from' date is required.");
+            return searchAllDates(dateType, to, query, status, sort);
         }
         LocalDate end = to == null ? from : to;
         if (end.isBefore(from)) {
@@ -86,6 +100,56 @@ public class LabOrderService {
         }
         OrderDateType type = dateType == null ? OrderDateType.ARRIVAL : dateType;
         return repository.search(type, from, end, normalizeQuery(query), status);
+    }
+
+    private List<LabOrder> searchAllDates(
+            OrderDateType dateType,
+            LocalDate to,
+            String query,
+            LabOrderStatus status,
+            OrderSort sort
+    ) {
+        if (to != null || dateType != null) {
+            throw ApiException.unprocessable("VALIDATION_ERROR", "'to' and 'dateType' require a 'from' date.");
+        }
+        String normalized = normalizeQuery(query);
+        if (normalized == null && status == null) {
+            throw ApiException.unprocessable("VALIDATION_ERROR", "Send a 'from' date, a query or a status.");
+        }
+        if (normalized != null && normalized.length() < MIN_QUERY_LENGTH) {
+            throw ApiException.unprocessable(
+                    "QUERY_TOO_SHORT",
+                    "The query must have at least " + MIN_QUERY_LENGTH + " characters."
+            );
+        }
+        boolean oldestFirst = sort == OrderSort.ARRIVAL_ASC;
+        return repository.searchAllDates(normalized, status, oldestFirst, MAX_ALL_DATES_RESULTS);
+    }
+
+    /**
+     * Orders waiting to be picked up, and how many of them are overdue (arrived {@code overdueDays} or more
+     * days ago, Bogotá time).
+     */
+    public OrdersSummary summary() {
+        List<Integer> reminderDays = notificationProperties.reminderDays();
+        // Vencida = ya pasó el último recordatorio de recogida.
+        int overdueDays = reminderDays == null || reminderDays.isEmpty()
+                ? DEFAULT_OVERDUE_DAYS
+                : reminderDays.getLast();
+        LocalDate cutoff = LocalDate.now(clock).minusDays(overdueDays);
+        long pending = repository.countByStatus(LabOrderStatus.READY);
+        if (pending == 0) {
+            return new OrdersSummary(0, 0, overdueDays, null);
+        }
+        return new OrdersSummary(
+                pending,
+                repository.countReadyArrivedOnOrBefore(cutoff),
+                overdueDays,
+                repository.oldestReadyArrival().orElse(null)
+        );
+    }
+
+    public record OrdersSummary(long pending, long overdue, int overdueDays, LocalDate oldestPendingArrival) {
     }
 
     /**
@@ -142,7 +206,14 @@ public class LabOrderService {
         }
 
         List<LabOrder> saved = repository.insertAll(validated);
-        eventPublisher.publishEvent(new LabOrdersArrivedEvent(saved.stream().map(LabOrder::id).toList()));
+        // Solo las órdenes listas se avisan; las ya entregadas nunca reciben WhatsApp.
+        List<String> readyIds = saved.stream()
+                .filter(order -> order.status() == LabOrderStatus.READY)
+                .map(LabOrder::id)
+                .toList();
+        if (!readyIds.isEmpty()) {
+            eventPublisher.publishEvent(new LabOrdersArrivedEvent(readyIds));
+        }
         return saved;
     }
 
@@ -178,24 +249,42 @@ public class LabOrderService {
                     "A delivered order cannot go back to ready."
             );
         }
-        return order.delivered(clock.instant(), userId, sellerFor(order).id());
+        return order.delivered(clock.instant(), userId, sellerFor(order.storageSlot()).id());
     }
 
     /**
-     * The active seller who owns the order's storage slot; an order cannot be delivered without one.
+     * The active seller who owns the storage slot; an order cannot be delivered without one.
      */
-    private Seller sellerFor(LabOrder order) {
-        if (!StringUtils.hasText(order.storageSlot())) {
+    private Seller sellerFor(String storageSlot) {
+        if (!StringUtils.hasText(storageSlot)) {
             throw ApiException.unprocessable(
                     "SLOT_REQUIRED",
                     "Assign the seller's storage slot before delivering the order."
             );
         }
-        return sellerRepository.findActiveBySlot(order.storageSlot())
+        return sellerRepository.findActiveBySlot(storageSlot)
                 .orElseThrow(() -> ApiException.unprocessable(
                         "UNKNOWN_SLOT",
-                        "No active seller has storage slot " + order.storageSlot() + "."
-                ).withDetails(Map.of("storageSlot", order.storageSlot())));
+                        "No active seller has storage slot " + storageSlot + "."
+                ).withDetails(Map.of("storageSlot", storageSlot)));
+    }
+
+    /**
+     * Status of a new order (READY when not sent); a DELIVERED one gets its seller now.
+     */
+    private LabOrder applyArrivalStatus(LabOrder order, String requested, int index, String userId) {
+        try {
+            if (requested == null || parseStatus(requested) == LabOrderStatus.READY) {
+                return order;
+            }
+            return order.delivered(clock.instant(), userId, sellerFor(order.storageSlot()).id());
+        } catch (ApiException exception) {
+            Map<String, Object> details = details(index, order.orderNumber(), null);
+            if (exception.getDetails() != null) {
+                details.putAll(exception.getDetails());
+            }
+            throw exception.withDetails(details);
+        }
     }
 
     private static LabOrderStatus parseStatus(String value) {
@@ -229,7 +318,7 @@ public class LabOrderService {
         // El costo es opcional: se usará en un reporte de utilidad más adelante.
         Long cost = order.cost() == null ? null : validateAmount(order.cost(), "cost", index, number);
         long price = validateAmount(order.price(), "price", index, number);
-        return new LabOrder(
+        LabOrder created = new LabOrder(
                 UUID.randomUUID().toString(),
                 number,
                 laboratory,
@@ -247,6 +336,7 @@ public class LabOrderService {
                 null,
                 null
         );
+        return applyArrivalStatus(created, order.status(), index, userId);
     }
 
     private static long validateAmount(BigDecimal amount, String field, int index, String number) {
@@ -330,7 +420,8 @@ public class LabOrderService {
             String lensType,
             BigDecimal cost,
             BigDecimal price,
-            String storageSlot
+            String storageSlot,
+            String status
     ) {
     }
 

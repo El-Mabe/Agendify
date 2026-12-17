@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -32,12 +33,38 @@ public class JpaLabOrderRepository implements LabOrderRepository {
             String normalizedQuery,
             LabOrderStatus status
     ) {
-        String query = normalizedQuery == null ? "" : normalizedQuery;
-        List<LabOrderStatus> statuses = status == null ? List.of(LabOrderStatus.values()) : List.of(status);
+        String query = anyText(normalizedQuery);
+        List<LabOrderStatus> statuses = anyStatus(status);
         List<LabOrderJpaEntity> entities = dateType == OrderDateType.SALE
                 ? springData.searchBySaleDate(from, to, query, statuses)
                 : springData.searchByArrivalDate(from, to, query, statuses);
         return entities.stream().map(LabOrderJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public List<LabOrder> searchAllDates(String normalizedQuery, LabOrderStatus status, boolean oldestFirst, int limit) {
+        String query = anyText(normalizedQuery);
+        List<LabOrderStatus> statuses = anyStatus(status);
+        PageRequest page = PageRequest.of(0, limit);
+        List<LabOrderJpaEntity> entities = oldestFirst
+                ? springData.searchAllOldestFirst(query, statuses, page)
+                : springData.searchAllNewestFirst(query, statuses, page);
+        return entities.stream().map(LabOrderJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public long countByStatus(LabOrderStatus status) {
+        return springData.countByStatus(status);
+    }
+
+    @Override
+    public long countReadyArrivedOnOrBefore(LocalDate date) {
+        return springData.countByStatusAndArrivalDateLessThanEqual(LabOrderStatus.READY, date);
+    }
+
+    @Override
+    public Optional<LocalDate> oldestReadyArrival() {
+        return Optional.ofNullable(springData.findOldestArrivalDate(LabOrderStatus.READY));
     }
 
     @Override
@@ -93,5 +120,13 @@ public class JpaLabOrderRepository implements LabOrderRepository {
                 .stream()
                 .map(LabOrderJpaEntity::toDomain)
                 .toList();
+    }
+
+    private static String anyText(String normalizedQuery) {
+        return normalizedQuery == null ? "" : normalizedQuery;
+    }
+
+    private static List<LabOrderStatus> anyStatus(LabOrderStatus status) {
+        return status == null ? List.of(LabOrderStatus.values()) : List.of(status);
     }
 }

@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -14,9 +16,11 @@ import static org.mockito.Mockito.when;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrder;
 import com.ocnilentes.mediagenda.modules.order.domain.model.LabOrderStatus;
 import com.ocnilentes.mediagenda.modules.order.domain.model.OrderDateType;
+import com.ocnilentes.mediagenda.modules.order.domain.model.OrderSort;
 import com.ocnilentes.mediagenda.modules.order.domain.port.LabOrderRepository;
 import com.ocnilentes.mediagenda.modules.seller.domain.model.Seller;
 import com.ocnilentes.mediagenda.modules.seller.domain.port.SellerRepository;
+import com.ocnilentes.mediagenda.shared.config.OrderNotificationProperties;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -28,6 +32,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
@@ -43,7 +48,7 @@ class LabOrderServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new LabOrderService(repository, sellers, publisher, CLOCK);
+        service = new LabOrderService(repository, sellers, publisher, properties(List.of(3, 7)), CLOCK);
         when(sellers.findActiveBySlot("4")).thenReturn(Optional.of(new Seller("s-1", "Carlos", "4", true)));
         when(sellers.findActiveBySlot("9")).thenReturn(Optional.empty());
         when(repository.findExistingOrderNumbers(anyCollection())).thenReturn(Set.of());
@@ -111,7 +116,7 @@ class LabOrderServiceTest {
     @Test
     void costIsOptionalAndThenProfitIsUnknown() {
         LabOrderService.NewOrder withoutCost = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.minusDays(4),
-                "Ana", "3001112233", "Monofocal", null, new BigDecimal("3000"), "4");
+                "Ana", "3001112233", "Monofocal", null, new BigDecimal("3000"), "4", null);
 
         LabOrder saved = service.registerArrivals(List.of(withoutCost), "u-1").getFirst();
 
@@ -123,7 +128,7 @@ class LabOrderServiceTest {
     @Test
     void priceIsStillRequired() {
         LabOrderService.NewOrder withoutPrice = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.minusDays(4),
-                "Ana", "3001112233", "Monofocal", new BigDecimal("1000"), null, "4");
+                "Ana", "3001112233", "Monofocal", new BigDecimal("1000"), null, "4", null);
 
         ApiException exception = assertThrows(ApiException.class,
                 () -> service.registerArrivals(List.of(withoutPrice), "u-1"));
@@ -135,12 +140,79 @@ class LabOrderServiceTest {
     @Test
     void rejectsFutureSaleDateAndEmptyBatch() {
         LabOrderService.NewOrder future = new LabOrderService.NewOrder("OC-8", "Lab X", TODAY.plusDays(1),
-                "Ana", "3001112233", "Monofocal", BigDecimal.ONE, BigDecimal.TEN, null);
+                "Ana", "3001112233", "Monofocal", BigDecimal.ONE, BigDecimal.TEN, null, null);
 
         assertEquals("INVALID_SALE_DATE", assertThrows(ApiException.class,
                 () -> service.registerArrivals(List.of(future), "u-1")).getCode());
         assertEquals("EMPTY_BATCH", assertThrows(ApiException.class,
                 () -> service.registerArrivals(List.of(), "u-1")).getCode());
+    }
+
+    @Test
+    void registersOrderAlreadyDeliveredWithItsSeller() {
+        LabOrder saved = service.registerArrivals(List.of(order("OC-8", "1000", "4", "delivered")), "u-1")
+                .getFirst();
+
+        assertEquals(LabOrderStatus.DELIVERED, saved.status());
+        assertEquals(TODAY, saved.arrivalDate());
+        assertEquals(CLOCK.instant(), saved.deliveredAt());
+        assertEquals("u-1", saved.deliveredBy());
+        assertEquals("s-1", saved.sellerId());
+        verify(publisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void defaultStatusIsReady() {
+        LabOrder saved = service.registerArrivals(List.of(order("OC-8", "1000", "4", null)), "u-1").getFirst();
+        LabOrder explicit = service.registerArrivals(List.of(order("OC-9", "1000", null, " ready ")), "u-1")
+                .getFirst();
+
+        assertEquals(LabOrderStatus.READY, saved.status());
+        assertNull(saved.deliveredAt());
+        assertEquals(LabOrderStatus.READY, explicit.status());
+    }
+
+    @Test
+    void mixedBatchNotifiesOnlyReadyOrders() {
+        List<LabOrder> saved = service.registerArrivals(
+                List.of(order("OC-8", "1000"), order("OC-9", "1000", "4", "DELIVERED")), "u-1");
+
+        ArgumentCaptor<LabOrdersArrivedEvent> event = ArgumentCaptor.forClass(LabOrdersArrivedEvent.class);
+        verify(publisher).publishEvent(event.capture());
+        assertEquals(List.of(saved.getFirst().id()), event.getValue().orderIds());
+    }
+
+    @Test
+    void deliveredOnArrivalRequiresSlot() {
+        ApiException exception = assertThrows(ApiException.class, () -> service.registerArrivals(
+                List.of(order("OC-8", "1000"), order("OC-9", "1000", " ", "DELIVERED")), "u-1"));
+
+        assertEquals("SLOT_REQUIRED", exception.getCode());
+        assertEquals(1, exception.getDetails().get("index"));
+        assertEquals("OC-9", exception.getDetails().get("orderNumber"));
+        verify(repository, never()).insertAll(any());
+    }
+
+    @Test
+    void deliveredOnArrivalRequiresActiveSellerSlot() {
+        ApiException exception = assertThrows(ApiException.class, () -> service.registerArrivals(
+                List.of(order("OC-8", "1000", "9", "DELIVERED")), "u-1"));
+
+        assertEquals("UNKNOWN_SLOT", exception.getCode());
+        assertEquals(0, exception.getDetails().get("index"));
+        assertEquals("OC-8", exception.getDetails().get("orderNumber"));
+        assertEquals("9", exception.getDetails().get("storageSlot"));
+        verify(repository, never()).insertAll(any());
+    }
+
+    @Test
+    void rejectsUnknownArrivalStatus() {
+        ApiException exception = assertThrows(ApiException.class, () -> service.registerArrivals(
+                List.of(order("OC-8", "1000", "4", "LOST")), "u-1"));
+
+        assertEquals("INVALID_STATUS", exception.getCode());
+        assertEquals(0, exception.getDetails().get("index"));
+        assertEquals("OC-8", exception.getDetails().get("orderNumber"));
     }
 
     @Test
@@ -226,9 +298,9 @@ class LabOrderServiceTest {
 
     @Test
     void searchNormalizesAccentsAndPhoneFormatting() {
-        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, "  PÉREZ ", null);
-        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, "300 111-2233", LabOrderStatus.READY);
-        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, " ", null);
+        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, "  PÉREZ ", null, null);
+        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, "300 111-2233", LabOrderStatus.READY, null);
+        service.search(OrderDateType.ARRIVAL, TODAY, TODAY, " ", null, null);
 
         verify(repository).search(OrderDateType.ARRIVAL, TODAY, TODAY, "perez", null);
         verify(repository).search(OrderDateType.ARRIVAL, TODAY, TODAY, "3001112233", LabOrderStatus.READY);
@@ -237,14 +309,14 @@ class LabOrderServiceTest {
 
     @Test
     void searchDefaultsToArrivalDateAndSingleDay() {
-        service.search(null, TODAY, null, null, null);
+        service.search(null, TODAY, null, null, null, null);
 
         verify(repository).search(OrderDateType.ARRIVAL, TODAY, TODAY, null, null);
     }
 
     @Test
     void searchUsesSaleDateWhenRequested() {
-        service.search(OrderDateType.SALE, TODAY.minusDays(7), TODAY, null, null);
+        service.search(OrderDateType.SALE, TODAY.minusDays(7), TODAY, null, null, null);
 
         verify(repository).search(OrderDateType.SALE, TODAY.minusDays(7), TODAY, null, null);
     }
@@ -252,17 +324,101 @@ class LabOrderServiceTest {
     @Test
     void searchRequiresAValidBoundedRange() {
         assertEquals("VALIDATION_ERROR", assertThrows(ApiException.class,
-                () -> service.search(null, null, TODAY, null, null)).getCode());
+                () -> service.search(null, null, TODAY, null, null, null)).getCode());
         assertEquals("INVALID_RANGE", assertThrows(ApiException.class,
-                () -> service.search(null, TODAY, TODAY.minusDays(1), null, null)).getCode());
+                () -> service.search(null, TODAY, TODAY.minusDays(1), null, null, null)).getCode());
         assertEquals("RANGE_TOO_LARGE", assertThrows(ApiException.class,
-                () -> service.search(null, TODAY, TODAY.plusDays(LabOrderService.MAX_RANGE_DAYS), null, null))
+                () -> service.search(null, TODAY, TODAY.plusDays(LabOrderService.MAX_RANGE_DAYS), null, null, null))
                 .getCode());
     }
 
+    @Test
+    void searchesAllDatesByQueryNewestFirstByDefault() {
+        service.search(null, null, null, "  PÉREZ ", null, null);
+
+        verify(repository).searchAllDates("perez", null, false, LabOrderService.MAX_ALL_DATES_RESULTS);
+        verify(repository, never()).search(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void searchesAllDatesByStatusOnlyOldestFirst() {
+        service.search(null, null, null, null, LabOrderStatus.READY, OrderSort.ARRIVAL_ASC);
+        service.search(null, null, null, "OC-8", LabOrderStatus.READY, OrderSort.ARRIVAL_DESC);
+
+        verify(repository).searchAllDates(null, LabOrderStatus.READY, true, 50);
+        verify(repository).searchAllDates("oc-8", LabOrderStatus.READY, false, 50);
+    }
+
+    @Test
+    void searchAllDatesReducesPhoneToDigitsBeforeCheckingLength() {
+        service.search(null, null, null, "300 1", null, null);
+
+        verify(repository).searchAllDates("3001", null, false, 50);
+    }
+
+    @Test
+    void searchAllDatesNeedsQueryOrStatusAndNoRangeFields() {
+        assertEquals("VALIDATION_ERROR", assertThrows(ApiException.class,
+                () -> service.search(null, null, null, " ", null, null)).getCode());
+        assertEquals("QUERY_TOO_SHORT", assertThrows(ApiException.class,
+                () -> service.search(null, null, null, "ab", LabOrderStatus.READY, null)).getCode());
+        assertEquals("VALIDATION_ERROR", assertThrows(ApiException.class,
+                () -> service.search(null, null, TODAY, "perez", null, null)).getCode());
+        assertEquals("VALIDATION_ERROR", assertThrows(ApiException.class,
+                () -> service.search(OrderDateType.SALE, null, null, "perez", null, null)).getCode());
+        verify(repository, never()).searchAllDates(any(), any(), anyBoolean(), anyInt());
+    }
+
+    @Test
+    void dateRangeSearchIgnoresSort() {
+        service.search(null, TODAY, null, null, null, OrderSort.ARRIVAL_ASC);
+
+        verify(repository).search(OrderDateType.ARRIVAL, TODAY, TODAY, null, null);
+        verify(repository, never()).searchAllDates(any(), any(), anyBoolean(), anyInt());
+    }
+
+    @Test
+    void summaryCountsPendingAndOverdueSinceLastReminderDay() {
+        when(repository.countByStatus(LabOrderStatus.READY)).thenReturn(63L);
+        when(repository.countReadyArrivedOnOrBefore(TODAY.minusDays(7))).thenReturn(5L);
+        when(repository.oldestReadyArrival()).thenReturn(Optional.of(LocalDate.of(2026, 11, 1)));
+
+        LabOrderService.OrdersSummary summary = service.summary();
+
+        assertEquals(new LabOrderService.OrdersSummary(63, 5, 7, LocalDate.of(2026, 11, 1)), summary);
+    }
+
+    @Test
+    void summaryWithoutPendingOrdersHasNoOldestArrival() {
+        when(repository.countByStatus(LabOrderStatus.READY)).thenReturn(0L);
+
+        assertEquals(new LabOrderService.OrdersSummary(0, 0, 7, null), service.summary());
+    }
+
+    @Test
+    void summaryUsesLastConfiguredReminderDayOrSeven() {
+        when(repository.countByStatus(LabOrderStatus.READY)).thenReturn(1L);
+        when(repository.oldestReadyArrival()).thenReturn(Optional.of(TODAY));
+        LabOrderService fiveDays = new LabOrderService(repository, sellers, publisher, properties(List.of(2, 5)), CLOCK);
+        LabOrderService noReminders = new LabOrderService(repository, sellers, publisher, properties(List.of()), CLOCK);
+
+        assertEquals(5, fiveDays.summary().overdueDays());
+        verify(repository).countReadyArrivedOnOrBefore(TODAY.minusDays(5));
+        assertEquals(7, noReminders.summary().overdueDays());
+        verify(repository).countReadyArrivedOnOrBefore(TODAY.minusDays(7));
+    }
+
+    private static OrderNotificationProperties properties(List<Integer> reminderDays) {
+        return new OrderNotificationProperties(false, null, null, null, reminderDays, 8, 17, null, 3);
+    }
+
     private static LabOrderService.NewOrder order(String number, String cost) {
+        return order(number, cost, "4", null);
+    }
+
+    private static LabOrderService.NewOrder order(String number, String cost, String slot, String status) {
         return new LabOrderService.NewOrder(number, "Lab X", TODAY.minusDays(4), "Ana Pérez", "300 111 2233",
-                "Monofocal", new BigDecimal(cost), new BigDecimal("3000"), "4");
+                "Monofocal", new BigDecimal(cost), new BigDecimal("3000"), slot, status);
     }
 
     private static LabOrder existing(LabOrderStatus status) {

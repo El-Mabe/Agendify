@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -41,6 +42,37 @@ public interface SpringDataLabOrderRepository extends JpaRepository<LabOrderJpaE
             @Param("query") String query,
             @Param("statuses") Collection<LabOrderStatus> statuses
     );
+
+    @Query("""
+            select o from LabOrderJpaEntity o
+            where o.status in :statuses
+              and o.searchText like concat('%', :query, '%')
+            order by o.arrivalDate desc, o.createdAt desc
+            """)
+    List<LabOrderJpaEntity> searchAllNewestFirst(
+            @Param("query") String query,
+            @Param("statuses") Collection<LabOrderStatus> statuses,
+            Pageable page
+    );
+
+    @Query("""
+            select o from LabOrderJpaEntity o
+            where o.status in :statuses
+              and o.searchText like concat('%', :query, '%')
+            order by o.arrivalDate asc, o.createdAt desc
+            """)
+    List<LabOrderJpaEntity> searchAllOldestFirst(
+            @Param("query") String query,
+            @Param("statuses") Collection<LabOrderStatus> statuses,
+            Pageable page
+    );
+
+    long countByStatus(LabOrderStatus status);
+
+    long countByStatusAndArrivalDateLessThanEqual(LabOrderStatus status, LocalDate date);
+
+    @Query("select min(o.arrivalDate) from LabOrderJpaEntity o where o.status = :status")
+    LocalDate findOldestArrivalDate(@Param("status") LabOrderStatus status);
 
     Optional<LabOrderJpaEntity> findByOrderNumber(String orderNumber);
 

@@ -69,6 +69,8 @@ public class SecurityConfig {
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST", "DOCTOR")
                         .requestMatchers("/api/v1/panel/appointments", "/api/v1/panel/appointments/**")
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+                        .requestMatchers("/api/v1/panel/patients", "/api/v1/panel/patients/**")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
                         .requestMatchers("/api/v1/panel/orders", "/api/v1/panel/orders/**")
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "ORDER_MANAGER")
                         .requestMatchers("/api/v1/panel/users", "/api/v1/panel/users/**")

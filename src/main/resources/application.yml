@@ -7,6 +7,10 @@ spring:
     url: jdbc:postgresql://${PGHOST:localhost}:${PGPORT:5432}/${PGDATABASE:mediagenda}
     username: ${PGUSER:mediagenda}
     password: ${PGPASSWORD:mediagenda}
+    hikari:
+      data-source-properties:
+        # Postgres añade los valores de la fila (cédula, nombre) al error; así no llegan a los logs.
+        logServerErrorDetail: false
   jpa:
     open-in-view: false
     hibernate:
@@ -127,3 +131,7 @@ panel:
     login:
       max-requests: ${LOGIN_MAX_ATTEMPTS:10}
       window: ${LOGIN_WINDOW:1m}
+    # Per signed-in panel user (reception shares one IP).
+    patient-lookup:
+      max-requests: ${PATIENT_LOOKUP_MAX_REQUESTS:60}
+      window: ${PATIENT_LOOKUP_WINDOW:1m}

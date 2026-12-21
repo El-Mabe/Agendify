@@ -171,6 +171,8 @@ and disappears from the list. `404 APPOINTMENT_NOT_FOUND` for an unknown id.
 Side effects: create, update and delete are mirrored to Google Sheets like bot appointments, and WhatsApp
 reminders apply to panel appointments too. `notes` lives only in the database (no Sheets column).
 Create and update also store the patient when the document number is new; an existing patient is never changed.
+Booking with a wrong document number therefore leaves that patient stored; correcting the appointment stores the
+right one but does not delete the wrong one.
 
 ## Patients
 

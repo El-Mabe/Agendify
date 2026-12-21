@@ -5,6 +5,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -17,10 +19,13 @@ import com.ocnilentes.mediagenda.modules.auth.application.TokenService;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelRole;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelUser;
 import com.ocnilentes.mediagenda.modules.auth.domain.port.PanelUserRepository;
+import com.ocnilentes.mediagenda.modules.patient.application.PatientService;
 import com.ocnilentes.mediagenda.modules.patient.domain.model.FollowUpStatus;
 import com.ocnilentes.mediagenda.modules.patient.domain.model.Patient;
 import com.ocnilentes.mediagenda.modules.patient.domain.port.PatientRepository;
+import com.ocnilentes.mediagenda.shared.config.PanelProperties;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +38,8 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -163,6 +170,47 @@ class PanelPatientControllerTest {
         lookup("1030000404", token(PanelRole.RECEPTIONIST)).andExpect(status().isOk());
     }
 
+    @Test
+    void auditsUserAndResultWithoutPatientData(CapturedOutput output) throws Exception {
+        patientRepository.save(Patient.basic("1030000003", "Zoraida Quintero", "573017654321"));
+        PanelUser user = saveUser(PanelRole.RECEPTIONIST);
+        String token = tokenService.issue(user);
+
+        lookup("1030000003", token).andExpect(status().isOk());
+        lookup("1030000405", token).andExpect(status().isOk());
+        lookup("10300000039", token).andExpect(status().isUnprocessableContent());
+        send("{}", token).andExpect(status().isUnprocessableContent());
+        send("", token).andExpect(status().isUnprocessableContent());
+        lookup("1030000003", token).andExpect(status().isTooManyRequests());
+
+        List<String> audit = output.getAll().lines().filter(line -> line.contains(user.id())).toList();
+        assertEquals(6, audit.size());
+        assertAudit(audit.get(0), "INFO", "Patient lookup user=" + user.id() + " result=FOUND");
+        assertAudit(audit.get(1), "INFO", "Patient lookup user=" + user.id() + " result=NOT_FOUND");
+        for (String line : audit.subList(2, 5)) {
+            assertAudit(line, "INFO", "Patient lookup user=" + user.id() + " result=INVALID");
+        }
+        assertAudit(audit.get(5), "WARN", "Patient lookup rate limited user=" + user.id());
+        for (String secret : List.of("1030000003", "1030000405", "Zoraida", "Quintero", "3017654321")) {
+            assertFalse(output.getAll().contains(secret), secret);
+        }
+    }
+
+    @Test
+    void userIdCannotForgeLogLines(CapturedOutput output) {
+        PanelPatientController controller = new PanelPatientController(
+                mock(PatientService.class), new PanelProperties(null, null, null, null));
+        Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject("u-1\r\nFORGED line\u2028x").build();
+
+        controller.lookup(jwt, null, new MockHttpServletResponse());
+
+        assertTrue(output.getAll().contains("Patient lookup user=u-1__FORGED_line_x result=NOT_FOUND"));
+    }
+
+    private static void assertAudit(String line, String level, String message) {
+        assertTrue(line.contains(level) && line.endsWith(message), line);
+    }
+
     private ResultActions lookup(String documentNumber, String token) throws Exception {
         return send("{\"documentNumber\":\"" + documentNumber + "\"}", token);
     }
@@ -175,8 +223,12 @@ class PanelPatientControllerTest {
     }
 
     private String token(PanelRole role) {
+        return tokenService.issue(saveUser(role));
+    }
+
+    private PanelUser saveUser(PanelRole role) {
         String id = "pp-" + UUID.randomUUID();
         Consultorio office = role == PanelRole.DOCTOR ? Consultorio.A : null;
-        return tokenService.issue(userRepository.save(new PanelUser(id, id, "hash", "User", role, office, true)));
+        return userRepository.save(new PanelUser(id, id, "hash", "User", role, office, true));
     }
 }

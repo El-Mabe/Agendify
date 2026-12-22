@@ -93,6 +93,23 @@ class ScheduleExceptionServiceTest {
     }
 
     @Test
+    void withoutOfficeSavesBothKeepingIdsOrNothingAtAll() {
+        SaveCommand both = new SaveCommand(WEDNESDAY, null, null, T7, T15, T12, T13, null, "u-1");
+        book("late-b", WEDNESDAY, LocalTime.of(16, 0), Consultorio.B);
+        assertEquals(List.of("late-b"), assertThrows(ScheduleExceptionConflictException.class,
+                () -> service.save(both)).conflicts().stream().map(Appointment::id).toList());
+        assertTrue(service.list(WEDNESDAY, WEDNESDAY).isEmpty());
+
+        appointments.delete(appointments.findById("late-b").orElseThrow());
+        String idA = service.save(command(WEDNESDAY, null, T7, T13, null, null)).getFirst().id();
+        List<ScheduleException> saved = service.save(both);
+        assertEquals(List.of(Consultorio.A, Consultorio.B),
+                saved.stream().map(ScheduleException::consultorio).toList());
+        assertEquals(idA, saved.getFirst().id());
+        assertEquals(saved, service.list(WEDNESDAY, WEDNESDAY));
+    }
+
+    @Test
     void deleteFailsWhileAnAppointmentNeedsTheSpecialHours() {
         String id = service.save(command(WEDNESDAY, null, T7, T15, T12, T13)).getFirst().id();
         book("early", WEDNESDAY, T7, Consultorio.A);

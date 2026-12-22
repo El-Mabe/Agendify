@@ -128,6 +128,16 @@ class PanelScheduleExceptionControllerTest {
     }
 
     @Test
+    void nullOfficeSavesBothOffices() throws Exception {
+        save(body(workday(10), "A", "07:00", "15:00").replace("\"A\"", "null"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].office").value("A"))
+                .andExpect(jsonPath("$[1].office").value("B"))
+                .andExpect(jsonPath("$[1].startTime").value("07:00"));
+    }
+
+    @Test
     void deleteAndValidationCodes() throws Exception {
         LocalDate day = workday(9);
         String id = JsonPath.read(save(body(day, "B", "07:00", "15:00"))

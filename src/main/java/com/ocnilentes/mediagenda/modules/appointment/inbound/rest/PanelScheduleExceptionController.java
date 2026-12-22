@@ -153,7 +153,7 @@ public class PanelScheduleExceptionController {
         return item;
     }
 
-    /** `endTime` is exclusive. `lunchStart`/`lunchEnd` null = no lunch. */
+    /** `office` null = both offices. `endTime` is exclusive. `lunchStart`/`lunchEnd` null = no lunch. */
     public record SaveScheduleExceptionRequest(
             LocalDate date,
             LocalDate endDate,

@@ -1,6 +1,7 @@
 package com.ocnilentes.mediagenda.modules.appointment.inbound.rest;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -15,6 +16,8 @@ import com.ocnilentes.mediagenda.modules.auth.application.TokenService;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelRole;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelUser;
 import com.ocnilentes.mediagenda.modules.auth.domain.port.PanelUserRepository;
+import com.ocnilentes.mediagenda.modules.patient.domain.model.Patient;
+import com.ocnilentes.mediagenda.modules.patient.domain.port.PatientRepository;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -42,6 +45,9 @@ class PanelAppointmentControllerTest {
 
     @Autowired
     private TokenService tokenService;
+
+    @Autowired
+    private PatientRepository patientRepository;
 
     @BeforeEach
     void seedUsers() {
@@ -91,6 +97,22 @@ class PanelAppointmentControllerTest {
                         .header("Authorization", bearer("pa-receptionist")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void storesNewPatientsAndNeverChangesExistingOnes() throws Exception {
+        LocalDate day = mondayInWeeks(16);
+        Patient existing = Patient.basic("1000000009", "Nombre Guardado", "573009998877");
+        patientRepository.save(existing);
+
+        create(day, "09:00", "A", "1000000008", "receptionist").andExpect(status().isCreated());
+        create(day, "09:20", "A", "1000000009", "receptionist").andExpect(status().isCreated());
+
+        assertEquals(
+                Patient.basic("1000000008", "Ana Perez", "573001112233"),
+                patientRepository.findByCedula("1000000008").orElseThrow()
+        );
+        assertEquals(existing, patientRepository.findByCedula("1000000009").orElseThrow());
     }
 
     @Test

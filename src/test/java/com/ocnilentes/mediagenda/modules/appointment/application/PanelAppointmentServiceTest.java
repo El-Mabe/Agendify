@@ -18,6 +18,9 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.PanelAppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.patient.application.PatientService;
+import com.ocnilentes.mediagenda.modules.patient.domain.model.Patient;
+import com.ocnilentes.mediagenda.modules.patient.domain.port.PatientRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import java.time.Clock;
 import java.time.Instant;
@@ -46,6 +49,7 @@ class PanelAppointmentServiceTest {
     private final AppointmentEventService eventService = mock(AppointmentEventService.class);
     private final AppointmentSheetSyncService sheetSyncService = mock(AppointmentSheetSyncService.class);
     private final ScheduleBlockRepository scheduleBlockRepository = mock(ScheduleBlockRepository.class);
+    private final PatientRepository patientRepository = mock(PatientRepository.class);
     private PanelAppointmentService service;
 
     @BeforeEach
@@ -56,6 +60,7 @@ class PanelAppointmentServiceTest {
                 eventService,
                 sheetSyncService,
                 scheduleBlockRepository,
+                new PatientService(patientRepository, 11),
                 CLOCK
         );
         when(appointmentRepository.findHolidays()).thenReturn(Set.of());
@@ -82,6 +87,15 @@ class PanelAppointmentServiceTest {
 
         assertEquals("PAST_DATE", exception.getCode());
         verify(panelRepository, never()).createManual(any(), any());
+        verify(patientRepository, never()).insertIfAbsent(any());
+    }
+
+    @Test
+    void createRegistersThePatientWithoutOverwritingAnExistingOne() {
+        service.create(command(TODAY, LocalTime.of(8, 20), null));
+
+        verify(patientRepository).insertIfAbsent(Patient.basic("1000000001", "Ana Perez", "573001112233"));
+        verify(patientRepository, never()).save(any());
     }
 
     @Test
@@ -171,6 +185,8 @@ class PanelAppointmentServiceTest {
         );
         assertEquals("Control", notes.getValue());
         assertEquals("LLEGO", attendance.getValue());
+        verify(patientRepository).insertIfAbsent(Patient.basic("1000000001", "Ana Perez", "573001112233"));
+        verify(patientRepository, never()).save(any());
     }
 
     @Test

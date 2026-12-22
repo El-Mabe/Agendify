@@ -170,6 +170,28 @@ and disappears from the list. `404 APPOINTMENT_NOT_FOUND` for an unknown id.
 
 Side effects: create, update and delete are mirrored to Google Sheets like bot appointments, and WhatsApp
 reminders apply to panel appointments too. `notes` lives only in the database (no Sheets column).
+Create and update also store the patient when the document number is new; an existing patient is never changed.
+Booking with a wrong document number therefore leaves that patient stored; correcting the appointment stores the
+right one but does not delete the wrong one.
+
+## Patients
+
+### `POST /panel/patients/lookup`
+
+Roles: ADMIN, RECEPTIONIST. Read-only; prefills the appointment form.
+
+```json
+// request
+{ "documentNumber": "1000000001" }
+// 200
+{ "found": true, "patientName": "Ana Perez", "phone": "573001112233" }
+// 200, unknown patient
+{ "found": false, "patientName": null, "phone": null }
+```
+
+`phone` is also `null` when the stored value is not a real phone number (e.g. an internal WhatsApp id).
+Errors: `422 INVALID_DOCUMENT_NUMBER` (missing or not 6 to 10 digits), `429 RATE_LIMITED` with `Retry-After`
+(more than 60 lookups per minute by the same user; every lookup counts, also invalid or not found).
 
 ## Schedule blocks
 

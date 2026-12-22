@@ -9,6 +9,7 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.PanelAppointme
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.PanelAppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleExceptionRepository;
 import com.ocnilentes.mediagenda.modules.patient.application.CedulaValidator;
 import com.ocnilentes.mediagenda.modules.patient.application.PatientNameValidator;
 import com.ocnilentes.mediagenda.modules.patient.domain.exception.PatientException;
@@ -42,6 +43,7 @@ public class PanelAppointmentService {
     private final AppointmentEventService eventService;
     private final AppointmentSheetSyncService sheetSyncService;
     private final ScheduleBlockRepository scheduleBlockRepository;
+    private final ScheduleExceptionRepository scheduleExceptionRepository;
     private final Clock clock;
 
     @Autowired
@@ -50,7 +52,8 @@ public class PanelAppointmentService {
             AppointmentRepository appointmentRepository,
             AppointmentEventService eventService,
             AppointmentSheetSyncService sheetSyncService,
-            ScheduleBlockRepository scheduleBlockRepository
+            ScheduleBlockRepository scheduleBlockRepository,
+            ScheduleExceptionRepository scheduleExceptionRepository
     ) {
         this(
                 panelRepository,
@@ -58,6 +61,7 @@ public class PanelAppointmentService {
                 eventService,
                 sheetSyncService,
                 scheduleBlockRepository,
+                scheduleExceptionRepository,
                 Clock.system(CLINIC_ZONE)
         );
     }
@@ -68,6 +72,7 @@ public class PanelAppointmentService {
             AppointmentEventService eventService,
             AppointmentSheetSyncService sheetSyncService,
             ScheduleBlockRepository scheduleBlockRepository,
+            ScheduleExceptionRepository scheduleExceptionRepository,
             Clock clock
     ) {
         this.panelRepository = panelRepository;
@@ -75,6 +80,7 @@ public class PanelAppointmentService {
         this.eventService = eventService;
         this.sheetSyncService = sheetSyncService;
         this.scheduleBlockRepository = scheduleBlockRepository;
+        this.scheduleExceptionRepository = scheduleExceptionRepository;
         this.clock = clock;
     }
 
@@ -183,7 +189,8 @@ public class PanelAppointmentService {
         if (date.getDayOfWeek() == DayOfWeek.SUNDAY || appointmentRepository.findHolidays().contains(date)) {
             return false;
         }
-        if (!ClinicSchedule.offers(office, date, time)) {
+        if (!ClinicSchedule.slotsFor(office, date, scheduleExceptionRepository.findBetween(date, date))
+                .contains(time)) {
             return false;
         }
         return scheduleBlockRepository.findBetween(date, date).stream()

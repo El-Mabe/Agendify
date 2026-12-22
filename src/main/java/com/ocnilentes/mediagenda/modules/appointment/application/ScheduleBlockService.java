@@ -5,8 +5,10 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.Appointment;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ClinicSchedule;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleException;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleExceptionRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -36,28 +38,31 @@ public class ScheduleBlockService {
     static final int MAX_DAYS_PER_REQUEST = 92;
     static final int MAX_LIST_DAYS = 366;
     static final int MAX_REASON_LENGTH = 200;
-    private static final int SLOT_MINUTES = 20;
     private static final ZoneId CLINIC_ZONE = ZoneId.of("America/Bogota");
 
     private final ScheduleBlockRepository scheduleBlockRepository;
     private final AppointmentRepository appointmentRepository;
+    private final ScheduleExceptionRepository scheduleExceptionRepository;
     private final Clock clock;
 
     @Autowired
     public ScheduleBlockService(
             ScheduleBlockRepository scheduleBlockRepository,
-            AppointmentRepository appointmentRepository
+            AppointmentRepository appointmentRepository,
+            ScheduleExceptionRepository scheduleExceptionRepository
     ) {
-        this(scheduleBlockRepository, appointmentRepository, Clock.system(CLINIC_ZONE));
+        this(scheduleBlockRepository, appointmentRepository, scheduleExceptionRepository, Clock.system(CLINIC_ZONE));
     }
 
     ScheduleBlockService(
             ScheduleBlockRepository scheduleBlockRepository,
             AppointmentRepository appointmentRepository,
+            ScheduleExceptionRepository scheduleExceptionRepository,
             Clock clock
     ) {
         this.scheduleBlockRepository = scheduleBlockRepository;
         this.appointmentRepository = appointmentRepository;
+        this.scheduleExceptionRepository = scheduleExceptionRepository;
         this.clock = clock;
     }
 
@@ -105,6 +110,7 @@ public class ScheduleBlockService {
                 ? List.of(Consultorio.values())
                 : List.of(command.consultorio());
 
+        List<ScheduleException> exceptions = scheduleExceptionRepository.findBetween(from, to);
         List<LocalDate> days = new ArrayList<>();
         List<Appointment> conflicts = new ArrayList<>();
         for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
@@ -112,7 +118,7 @@ public class ScheduleBlockService {
                 continue;
             }
             if (command.startTime() != null
-                    && !rangeHasSlots(targets, day, command.startTime(), command.endTime())) {
+                    && !rangeHasSlots(targets, day, command.startTime(), command.endTime(), exceptions)) {
                 continue;
             }
             days.add(day);
@@ -188,19 +194,21 @@ public class ScheduleBlockService {
         if (!start.isBefore(end)) {
             throw ApiException.unprocessable("INVALID_BLOCK_TIME", "startTime must be before endTime.");
         }
-        if (!isSlotAligned(start) || !isSlotAligned(end)) {
+        if (!ClinicSchedule.isSlotAligned(start) || !ClinicSchedule.isSlotAligned(end)) {
             throw ApiException.unprocessable(
                     "INVALID_BLOCK_TIME", "Times must be on the hour, :20 or :40 (e.g. 08:00, 10:20).");
         }
     }
 
-    private static boolean isSlotAligned(LocalTime time) {
-        return time.getSecond() == 0 && time.getNano() == 0 && time.getMinute() % SLOT_MINUTES == 0;
-    }
-
-    private static boolean rangeHasSlots(List<Consultorio> targets, LocalDate day, LocalTime start, LocalTime end) {
+    private static boolean rangeHasSlots(
+            List<Consultorio> targets,
+            LocalDate day,
+            LocalTime start,
+            LocalTime end,
+            List<ScheduleException> exceptions
+    ) {
         for (Consultorio consultorio : targets) {
-            for (LocalTime slot : ClinicSchedule.slotsFor(consultorio, day)) {
+            for (LocalTime slot : ClinicSchedule.slotsFor(consultorio, day, exceptions)) {
                 if (inRange(slot, start, end)) {
                     return true;
                 }

@@ -264,8 +264,9 @@ Same defaults and limits as blocks. Errors: `422 INVALID_RANGE`, `422 EXCEPTION_
 ### `POST /panel/schedule-exceptions`
 
 Body: `date`, `endDate` (optional, inclusive), `office`, `startTime`, `endTime`, `lunchStart`, `lunchEnd`,
-`reason`. Creates **or replaces** (same id) the exception of each day; Sundays and holidays are skipped, max 92
-days. `200` with the saved list.
+`reason`. `office` `null` or absent = both offices with the same hours: one item per office, and a conflict in
+either one saves nothing. Creates **or replaces** (same id) the exception of each day; Sundays and holidays are
+skipped, max 92 days. `200` with the saved list.
 
 | Status | Code | When |
 |---|---|---|
@@ -275,7 +276,7 @@ days. `200` with the saved list.
 | 422 | `INVALID_LUNCH_TIME` | Only one lunch time, not inside the working hours, or not on a 20-minute slot |
 | 422 | `CLINIC_CLOSED` | Only Sundays or holidays |
 | 422 | `REASON_TOO_LONG` | `reason` over 200 characters |
-| 422 | `VALIDATION_ERROR` | Missing `date` or `office`, or malformed body |
+| 422 | `VALIDATION_ERROR` | Missing `date`, bad `office` or malformed body |
 
 ### `DELETE /panel/schedule-exceptions/{id}`
 

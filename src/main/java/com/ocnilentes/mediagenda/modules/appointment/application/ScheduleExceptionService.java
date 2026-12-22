@@ -21,8 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +62,7 @@ public class ScheduleExceptionService {
 
     /**
      * @param endDate opcional; con él se guarda el mismo horario cada día del rango (sin domingos ni festivos).
+     * @param consultorio opcional; null = ambos, con las mismas horas. Se guardan los dos o ninguno.
      * @param lunchStart y lunchEnd opcionales; sin ellos no hay almuerzo.
      * @param userId id del usuario del panel que guarda.
      */
@@ -82,8 +81,8 @@ public class ScheduleExceptionService {
 
     @Transactional
     public List<ScheduleException> save(SaveCommand command) {
-        if (command == null || command.date() == null || command.consultorio() == null) {
-            throw ApiException.unprocessable("VALIDATION_ERROR", "date and office are required.");
+        if (command == null || command.date() == null) {
+            throw ApiException.unprocessable("VALIDATION_ERROR", "date is required.");
         }
         LocalDate from = command.date();
         LocalDate to = command.endDate() == null ? from : command.endDate();
@@ -110,15 +109,16 @@ public class ScheduleExceptionService {
             throw ApiException.unprocessable("CLINIC_CLOSED", "The clinic is closed on those dates (Sunday or holiday).");
         }
 
-        Map<LocalDate, ScheduleException> current = exceptionRepository.findBetween(from, to).stream()
-                .filter(exception -> exception.consultorio() == command.consultorio())
-                .collect(Collectors.toMap(ScheduleException::date, Function.identity()));
+        List<Consultorio> offices = command.consultorio() == null
+                ? List.of(Consultorio.values())
+                : List.of(command.consultorio());
+        List<ScheduleException> current = exceptionRepository.findBetween(from, to);
         Instant now = Instant.now(clock);
         List<ScheduleException> exceptions = days.stream()
-                .map(day -> new ScheduleException(
-                        current.containsKey(day) ? current.get(day).id() : UUID.randomUUID().toString(),
+                .flatMap(day -> offices.stream().map(office -> new ScheduleException(
+                        currentId(current, office, day),
                         day,
-                        command.consultorio(),
+                        office,
                         command.startTime(),
                         command.endTime(),
                         command.lunchStart(),
@@ -126,7 +126,7 @@ public class ScheduleExceptionService {
                         reason,
                         now,
                         command.userId()
-                ))
+                )))
                 .toList();
 
         List<Appointment> conflicts = new ArrayList<>();
@@ -174,6 +174,15 @@ public class ScheduleExceptionService {
         return true;
     }
 
+    /** Id del horario que se reemplaza, o uno nuevo si ese día no tenía. */
+    private static String currentId(List<ScheduleException> current, Consultorio office, LocalDate day) {
+        return current.stream()
+                .filter(exception -> exception.consultorio() == office && exception.date().equals(day))
+                .map(ScheduleException::id)
+                .findFirst()
+                .orElseGet(() -> UUID.randomUUID().toString());
+    }
+
     private List<Appointment> outside(Consultorio consultorio, LocalDate day, List<LocalTime> slots) {
         return appointmentRepository.findByDate(day).stream()
                 .filter(appointment -> appointment.consultorio() == consultorio)
@@ -184,7 +193,8 @@ public class ScheduleExceptionService {
     private static void failOnConflicts(List<Appointment> conflicts) {
         if (!conflicts.isEmpty()) {
             throw new ScheduleExceptionConflictException(conflicts.stream()
-                    .sorted(Comparator.comparing(Appointment::date).thenComparing(Appointment::time))
+                    .sorted(Comparator.comparing(Appointment::date).thenComparing(Appointment::time)
+                            .thenComparing(Appointment::consultorio))
                     .toList());
         }
     }

@@ -67,3 +67,6 @@ panel:
     login:
       max-requests: 1000
       window: 1m
+    patient-lookup:
+      max-requests: 5
+      window: 1m

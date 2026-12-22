@@ -48,6 +48,16 @@ public class PatientService {
         return patientRepository.save(patient);
     }
 
+    /**
+     * Stores a patient seen for the first time. An existing patient is never changed.
+     */
+    public void registerIfAbsent(String rawCedula, String fullName, String phone) {
+        String cedula = CedulaValidator.normalizeAndValidate(rawCedula);
+        requireText(fullName, "El nombre del paciente es obligatorio");
+        requireText(phone, "El teléfono es obligatorio");
+        patientRepository.insertIfAbsent(Patient.basic(cedula, fullName.trim(), phone.trim()));
+    }
+
     public Patient touchPhone(String rawCedula, String phone) {
         String cedula = CedulaValidator.normalizeAndValidate(rawCedula);
         requireText(phone, "El teléfono es obligatorio");

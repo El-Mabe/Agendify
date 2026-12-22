@@ -12,6 +12,7 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRe
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleExceptionRepository;
 import com.ocnilentes.mediagenda.modules.patient.application.CedulaValidator;
 import com.ocnilentes.mediagenda.modules.patient.application.PatientNameValidator;
+import com.ocnilentes.mediagenda.modules.patient.application.PatientService;
 import com.ocnilentes.mediagenda.modules.patient.domain.exception.PatientException;
 import com.ocnilentes.mediagenda.modules.whatsapp.application.WhatsappPhoneNormalizer;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
@@ -44,6 +45,7 @@ public class PanelAppointmentService {
     private final AppointmentSheetSyncService sheetSyncService;
     private final ScheduleBlockRepository scheduleBlockRepository;
     private final ScheduleExceptionRepository scheduleExceptionRepository;
+    private final PatientService patientService;
     private final Clock clock;
 
     @Autowired
@@ -53,7 +55,8 @@ public class PanelAppointmentService {
             AppointmentEventService eventService,
             AppointmentSheetSyncService sheetSyncService,
             ScheduleBlockRepository scheduleBlockRepository,
-            ScheduleExceptionRepository scheduleExceptionRepository
+            ScheduleExceptionRepository scheduleExceptionRepository,
+            PatientService patientService
     ) {
         this(
                 panelRepository,
@@ -62,6 +65,7 @@ public class PanelAppointmentService {
                 sheetSyncService,
                 scheduleBlockRepository,
                 scheduleExceptionRepository,
+                patientService,
                 Clock.system(CLINIC_ZONE)
         );
     }
@@ -73,6 +77,7 @@ public class PanelAppointmentService {
             AppointmentSheetSyncService sheetSyncService,
             ScheduleBlockRepository scheduleBlockRepository,
             ScheduleExceptionRepository scheduleExceptionRepository,
+            PatientService patientService,
             Clock clock
     ) {
         this.panelRepository = panelRepository;
@@ -81,6 +86,7 @@ public class PanelAppointmentService {
         this.sheetSyncService = sheetSyncService;
         this.scheduleBlockRepository = scheduleBlockRepository;
         this.scheduleExceptionRepository = scheduleExceptionRepository;
+        this.patientService = patientService;
         this.clock = clock;
     }
 
@@ -139,6 +145,7 @@ public class PanelAppointmentService {
                 null
         );
         PanelAppointment created = panelRepository.createManual(appointment, data.notes());
+        patientService.registerIfAbsent(data.cedula(), data.patientName(), data.phone());
         eventService.record(created.appointment(), AppointmentEventType.SCHEDULED, null);
         sheetSyncService.syncCreated(created.appointment());
         return created;
@@ -164,6 +171,7 @@ public class PanelAppointmentService {
                 data.notes(),
                 data.attendance()
         );
+        patientService.registerIfAbsent(data.cedula(), data.patientName(), data.phone());
         // UPSERT reescribe la fila completa en la hoja, incluida la asistencia.
         sheetSyncService.syncCreated(updated.appointment());
         return updated;

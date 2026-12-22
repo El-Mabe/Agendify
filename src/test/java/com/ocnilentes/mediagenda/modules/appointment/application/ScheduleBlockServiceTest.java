@@ -10,8 +10,10 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.exception.ScheduleBl
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Appointment;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleException;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryAppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryScheduleExceptionRepository;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
 import org.junit.jupiter.api.function.Executable;
 import java.time.Clock;
@@ -34,14 +36,16 @@ class ScheduleBlockServiceTest {
 
     private InMemoryAppointmentRepository appointments;
     private InMemoryScheduleBlockRepository blocks;
+    private InMemoryScheduleExceptionRepository exceptions;
     private ScheduleBlockService service;
 
     @BeforeEach
     void setUp() {
         appointments = new InMemoryAppointmentRepository();
         blocks = new InMemoryScheduleBlockRepository();
+        exceptions = new InMemoryScheduleExceptionRepository();
         Clock clock = Clock.fixed(ZonedDateTime.of(TODAY, LocalTime.of(10, 0), ZONE).toInstant(), ZONE);
-        service = new ScheduleBlockService(blocks, appointments, clock);
+        service = new ScheduleBlockService(blocks, appointments, exceptions, clock);
     }
 
     private static ScheduleBlockService.CreateCommand command(
@@ -111,6 +115,16 @@ class ScheduleBlockServiceTest {
         // Pero B sí atiende a esa hora.
         assertEquals(1, service.create(
                 command(WEDNESDAY, null, LocalTime.of(17, 0), LocalTime.of(18, 0), Consultorio.B)).size());
+    }
+
+    @Test
+    void canBlockHoursThatOnlyExistInTheSpecialSchedule() {
+        exceptions.saveAll(List.of(new ScheduleException(
+                "ex-1", WEDNESDAY, Consultorio.A, LocalTime.of(7, 0), LocalTime.of(15, 0),
+                null, null, null, null, null
+        )));
+        assertEquals(1, service.create(
+                command(WEDNESDAY, null, LocalTime.of(7, 0), LocalTime.of(8, 0), Consultorio.A)).size());
     }
 
     @Test

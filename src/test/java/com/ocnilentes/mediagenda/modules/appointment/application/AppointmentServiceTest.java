@@ -16,8 +16,10 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.AttendanceStat
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ColombianHolidays;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleException;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryAppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.appointment.outbound.memory.InMemoryScheduleExceptionRepository;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -41,19 +43,22 @@ class AppointmentServiceTest {
     private AppointmentEventService appointmentEventService;
     private AppointmentSheetSyncService appointmentSheetSyncService;
     private InMemoryScheduleBlockRepository blockRepository;
+    private InMemoryScheduleExceptionRepository exceptionRepository;
     private AppointmentService appointmentService;
 
     @BeforeEach
     void setUp() {
         repository = new InMemoryAppointmentRepository();
         blockRepository = new InMemoryScheduleBlockRepository();
+        exceptionRepository = new InMemoryScheduleExceptionRepository();
         appointmentEventService = mock(AppointmentEventService.class);
         appointmentSheetSyncService = mock(AppointmentSheetSyncService.class);
         appointmentService = new AppointmentService(
                 repository,
                 appointmentEventService,
                 appointmentSheetSyncService,
-                blockRepository
+                blockRepository,
+                exceptionRepository
         );
     }
 
@@ -61,6 +66,29 @@ class AppointmentServiceTest {
         blockRepository.saveAll(List.of(new ScheduleBlock(
                 UUID.randomUUID().toString(), date, start, end, consultorio, "test", Instant.now()
         )));
+    }
+
+    @Test
+    void specialHoursReplaceTheRegularOnesForThatOfficeAndDay() {
+        LocalDate date = nextMondayToFriday(LocalDate.now(ZONE).plusDays(1));
+        exceptionRepository.saveAll(List.of(new ScheduleException(
+                "ex-1", date, Consultorio.A, LocalTime.of(7, 0), LocalTime.of(15, 0),
+                LocalTime.of(12, 0), LocalTime.of(13, 0), null, Instant.now(), null
+        )));
+        block(date, null, null, Consultorio.B);
+
+        List<LocalTime> times = appointmentService.listAvailableTimes(date);
+        assertEquals(LocalTime.of(7, 0), times.getFirst());
+        assertEquals(LocalTime.of(14, 40), times.getLast());
+        assertFalse(times.contains(LocalTime.of(12, 20)));
+
+        Appointment booked = appointmentService.schedule(
+                "573001112233", "Ana Perez", "1000000001", date, LocalTime.of(7, 0));
+        assertEquals(Consultorio.A, booked.consultorio());
+
+        // Un bloqueo manda sobre el horario especial.
+        block(date, LocalTime.of(7, 0), LocalTime.of(8, 0), Consultorio.A);
+        assertEquals(LocalTime.of(8, 0), appointmentService.listAvailableTimes(date).getFirst());
     }
 
     @Test

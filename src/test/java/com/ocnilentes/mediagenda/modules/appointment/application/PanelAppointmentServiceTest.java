@@ -15,9 +15,11 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.AppointmentOri
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.PanelAppointment;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleException;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.PanelAppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleExceptionRepository;
 import com.ocnilentes.mediagenda.modules.patient.application.PatientService;
 import com.ocnilentes.mediagenda.modules.patient.domain.model.Patient;
 import com.ocnilentes.mediagenda.modules.patient.domain.port.PatientRepository;
@@ -49,6 +51,7 @@ class PanelAppointmentServiceTest {
     private final AppointmentEventService eventService = mock(AppointmentEventService.class);
     private final AppointmentSheetSyncService sheetSyncService = mock(AppointmentSheetSyncService.class);
     private final ScheduleBlockRepository scheduleBlockRepository = mock(ScheduleBlockRepository.class);
+    private final ScheduleExceptionRepository scheduleExceptionRepository = mock(ScheduleExceptionRepository.class);
     private final PatientRepository patientRepository = mock(PatientRepository.class);
     private PanelAppointmentService service;
 
@@ -60,6 +63,7 @@ class PanelAppointmentServiceTest {
                 eventService,
                 sheetSyncService,
                 scheduleBlockRepository,
+                scheduleExceptionRepository,
                 new PatientService(patientRepository, 11),
                 CLOCK
         );
@@ -124,6 +128,20 @@ class PanelAppointmentServiceTest {
         // Outside the blocked range the slot is still bookable.
         PanelAppointment created = service.create(command(day, LocalTime.of(9, 0), null));
         assertEquals(LocalTime.of(9, 0), created.appointment().time());
+    }
+
+    @Test
+    void booksInsideTheSpecialHoursAndRejectsTheRegularOnesLeftOut() {
+        LocalDate day = TODAY.plusDays(1);
+        when(scheduleExceptionRepository.findBetween(day, day)).thenReturn(List.of(new ScheduleException(
+                "ex-1", day, Consultorio.A, LocalTime.of(7, 0), LocalTime.of(15, 0),
+                LocalTime.of(12, 0), LocalTime.of(13, 0), null, Instant.now(), null
+        )));
+
+        assertEquals(LocalTime.of(7, 0),
+                service.create(command(day, LocalTime.of(7, 0), null)).appointment().time());
+        assertEquals("SLOT_UNAVAILABLE", assertThrows(ApiException.class,
+                () -> service.create(command(day, LocalTime.of(15, 0), null))).getCode());
     }
 
     @Test

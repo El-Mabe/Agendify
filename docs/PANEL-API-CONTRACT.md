@@ -170,6 +170,28 @@ and disappears from the list. `404 APPOINTMENT_NOT_FOUND` for an unknown id.
 
 Side effects: create, update and delete are mirrored to Google Sheets like bot appointments, and WhatsApp
 reminders apply to panel appointments too. `notes` lives only in the database (no Sheets column).
+Create and update also store the patient when the document number is new; an existing patient is never changed.
+Booking with a wrong document number therefore leaves that patient stored; correcting the appointment stores the
+right one but does not delete the wrong one.
+
+## Patients
+
+### `POST /panel/patients/lookup`
+
+Roles: ADMIN, RECEPTIONIST. Read-only; prefills the appointment form.
+
+```json
+// request
+{ "documentNumber": "1000000001" }
+// 200
+{ "found": true, "patientName": "Ana Perez", "phone": "573001112233" }
+// 200, unknown patient
+{ "found": false, "patientName": null, "phone": null }
+```
+
+`phone` is also `null` when the stored value is not a real phone number (e.g. an internal WhatsApp id).
+Errors: `422 INVALID_DOCUMENT_NUMBER` (missing or not 6 to 10 digits), `429 RATE_LIMITED` with `Retry-After`
+(more than 60 lookups per minute by the same user; every lookup counts, also invalid or not found).
 
 ## Schedule blocks
 
@@ -219,6 +241,47 @@ created blocks.
 ### `DELETE /panel/schedule-blocks/{id}`
 
 `204`. `404 SCHEDULE_BLOCK_NOT_FOUND` for an unknown id.
+
+## Schedule exceptions
+
+Special hours of one office on one date: they replace the regular hours that day (bot, panel and blocks).
+Sundays and holidays stay closed, and schedule blocks apply on top. Same roles as schedule blocks; a doctor
+only gets her office.
+
+```json
+{ "id": "4f2a...", "date": "2026-12-29", "office": "A", "startTime": "07:00", "endTime": "15:00",
+  "lunchStart": "12:00", "lunchEnd": "13:00", "reason": "Cirugia", "updatedAt": "2026-12-22T15:20:00Z",
+  "updatedBy": "Ana" }
+```
+
+- Times are `HH:mm`, on the hour, `:20` or `:40`. `endTime` is exclusive (`15:00` = last slot at 14:40).
+- `lunchStart`/`lunchEnd`: both `null` for no lunch.
+
+### `GET /panel/schedule-exceptions?from=YYYY-MM-DD&to=YYYY-MM-DD`
+
+Same defaults and limits as blocks. Errors: `422 INVALID_RANGE`, `422 EXCEPTION_RANGE_TOO_LARGE`.
+
+### `POST /panel/schedule-exceptions`
+
+Body: `date`, `endDate` (optional, inclusive), `office`, `startTime`, `endTime`, `lunchStart`, `lunchEnd`,
+`reason`. `office` `null` or absent = both offices with the same hours: one item per office, and a conflict in
+either one saves nothing. Creates **or replaces** (same id) the exception of each day; Sundays and holidays are
+skipped, max 92 days. `200` with the saved list.
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `SCHEDULE_EXCEPTION_CONFLICT` | Appointments outside the new hours; nothing saved. `details.conflicts` as in blocks |
+| 422 | `PAST_DATE` / `INVALID_RANGE` / `EXCEPTION_RANGE_TOO_LARGE` | Bad dates |
+| 422 | `INVALID_SCHEDULE_TIME` | Start or end missing, inverted, or not on a 20-minute slot |
+| 422 | `INVALID_LUNCH_TIME` | Only one lunch time, not inside the working hours, or not on a 20-minute slot |
+| 422 | `CLINIC_CLOSED` | Only Sundays or holidays |
+| 422 | `REASON_TOO_LONG` | `reason` over 200 characters |
+| 422 | `VALIDATION_ERROR` | Missing `date`, bad `office` or malformed body |
+
+### `DELETE /panel/schedule-exceptions/{id}`
+
+`204`: back to the regular hours. `409 SCHEDULE_EXCEPTION_CONFLICT` when an appointment would be left outside
+them; `404 SCHEDULE_EXCEPTION_NOT_FOUND` for an unknown id.
 
 ## Lab orders
 

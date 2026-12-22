@@ -3,8 +3,10 @@ package com.ocnilentes.mediagenda.modules.patient.outbound.persistence;
 import com.ocnilentes.mediagenda.modules.patient.domain.model.FollowUpStatus;
 import com.ocnilentes.mediagenda.modules.patient.domain.model.Patient;
 import com.ocnilentes.mediagenda.modules.patient.domain.port.PatientRepository;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 class JpaPatientRepository implements PatientRepository {
@@ -32,6 +34,18 @@ class JpaPatientRepository implements PatientRepository {
                 patient.followUpStatus() == null ? FollowUpStatus.NONE : patient.followUpStatus()
         );
         return toDomain(springDataPatientRepository.save(entity));
+    }
+
+    @Override
+    @Transactional
+    public boolean insertIfAbsent(Patient patient) {
+        return springDataPatientRepository.insertIfAbsent(
+                patient.cedula(),
+                patient.fullName(),
+                patient.lastPhone(),
+                patient.followUpStatus().name(),
+                Instant.now()
+        ) > 0;
     }
 
     private Patient toDomain(PatientJpaEntity entity) {

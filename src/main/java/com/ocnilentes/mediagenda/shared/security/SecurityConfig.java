@@ -69,6 +69,8 @@ public class SecurityConfig {
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST", "DOCTOR")
                         .requestMatchers("/api/v1/panel/appointments", "/api/v1/panel/appointments/**")
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+                        .requestMatchers("/api/v1/panel/patients", "/api/v1/panel/patients/**")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
                         .requestMatchers("/api/v1/panel/orders", "/api/v1/panel/orders/**")
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "ORDER_MANAGER")
                         .requestMatchers("/api/v1/panel/users", "/api/v1/panel/users/**")
@@ -84,6 +86,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/panel/schedule-blocks", "/api/v1/panel/schedule-blocks/**")
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST", "DOCTOR")
                         .requestMatchers("/api/v1/panel/schedule-blocks", "/api/v1/panel/schedule-blocks/**")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+                        // Horarios especiales por fecha: los mismos permisos que los bloqueos.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/panel/schedule-exceptions", "/api/v1/panel/schedule-exceptions/**")
+                        .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST", "DOCTOR")
+                        .requestMatchers("/api/v1/panel/schedule-exceptions", "/api/v1/panel/schedule-exceptions/**")
                         .hasAnyRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth

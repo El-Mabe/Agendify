@@ -7,8 +7,10 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.AttendanceStat
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ClinicSchedule;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
 import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleBlock;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.ScheduleException;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleExceptionRepository;
 import com.ocnilentes.mediagenda.modules.patient.application.CedulaValidator;
 import com.ocnilentes.mediagenda.modules.patient.domain.exception.PatientException;
 import java.time.DayOfWeek;
@@ -41,26 +43,31 @@ public class AppointmentService {
     private final AppointmentEventService appointmentEventService;
     private final AppointmentSheetSyncService appointmentSheetSyncService;
     private final ScheduleBlockRepository scheduleBlockRepository;
+    private final ScheduleExceptionRepository scheduleExceptionRepository;
 
     public AppointmentService(
             AppointmentRepository appointmentRepository,
             AppointmentEventService appointmentEventService,
             AppointmentSheetSyncService appointmentSheetSyncService,
-            ScheduleBlockRepository scheduleBlockRepository
+            ScheduleBlockRepository scheduleBlockRepository,
+            ScheduleExceptionRepository scheduleExceptionRepository
     ) {
         this.appointmentRepository = appointmentRepository;
         this.appointmentEventService = appointmentEventService;
         this.appointmentSheetSyncService = appointmentSheetSyncService;
         this.scheduleBlockRepository = scheduleBlockRepository;
+        this.scheduleExceptionRepository = scheduleExceptionRepository;
     }
 
     public List<LocalDate> listAvailableDates() {
         LocalDate today = LocalDate.now(CLINIC_ZONE);
         Set<LocalDate> holidays = appointmentRepository.findHolidays();
-        // Una sola consulta para toda la ventana de búsqueda.
+        // Una sola consulta de bloqueos y otra de horarios especiales para toda la ventana de búsqueda.
         Map<LocalDate, List<ScheduleBlock>> blocksByDate = scheduleBlockRepository
                 .findBetween(today.plusDays(1), today.plusDays(MAX_SEARCH_DAYS)).stream()
                 .collect(Collectors.groupingBy(ScheduleBlock::date));
+        List<ScheduleException> exceptions = scheduleExceptionRepository
+                .findBetween(today.plusDays(1), today.plusDays(MAX_SEARCH_DAYS));
         List<LocalDate> available = new ArrayList<>();
 
         for (int offset = 1; offset <= MAX_SEARCH_DAYS && available.size() < MAX_AVAILABLE_DATES; offset++) {
@@ -69,7 +76,7 @@ public class AppointmentService {
                 continue;
             }
             List<ScheduleBlock> blocks = blocksByDate.getOrDefault(candidate, List.of());
-            if (!listAvailableTimes(candidate, holidays, blocks).isEmpty()) {
+            if (!listAvailableTimes(candidate, holidays, blocks, exceptions).isEmpty()) {
                 available.add(candidate);
             }
         }
@@ -80,7 +87,8 @@ public class AppointmentService {
         if (date == null) {
             throw new AppointmentException("Date is required");
         }
-        return listAvailableTimes(date, appointmentRepository.findHolidays(), blocksFor(date));
+        return listAvailableTimes(
+                date, appointmentRepository.findHolidays(), blocksFor(date), exceptionsFor(date));
     }
 
     @Transactional
@@ -126,10 +134,11 @@ public class AppointmentService {
         }
 
         List<ScheduleBlock> blocks = blocksFor(date);
-        if (!listAvailableTimes(date, holidays, blocks).contains(time)) {
+        List<ScheduleException> exceptions = exceptionsFor(date);
+        if (!listAvailableTimes(date, holidays, blocks, exceptions).contains(time)) {
             throw new AppointmentException("Ese horario ya no está disponible. Elige otra hora.");
         }
-        Consultorio consultorio = chooseConsultorio(date, time, blocks);
+        Consultorio consultorio = chooseConsultorio(date, time, blocks, exceptions);
         Appointment appointment = new Appointment(
                 UUID.randomUUID().toString(),
                 date,
@@ -254,7 +263,8 @@ public class AppointmentService {
     private List<LocalTime> listAvailableTimes(
             LocalDate date,
             Set<LocalDate> holidays,
-            List<ScheduleBlock> blocks
+            List<ScheduleBlock> blocks,
+            List<ScheduleException> exceptions
     ) {
         if (!isBookableDay(date, holidays)) {
             return List.of();
@@ -262,7 +272,7 @@ public class AppointmentService {
 
         Set<LocalTime> available = new LinkedHashSet<>();
         for (Consultorio consultorio : Consultorio.values()) {
-            for (LocalTime slot : ClinicSchedule.slotsFor(consultorio, date)) {
+            for (LocalTime slot : ClinicSchedule.slotsFor(consultorio, date, exceptions)) {
                 if (!isBlocked(blocks, consultorio, date, slot)
                         && !appointmentRepository.existsSlot(date, slot, consultorio)) {
                     available.add(slot);
@@ -275,6 +285,10 @@ public class AppointmentService {
 
     private List<ScheduleBlock> blocksFor(LocalDate date) {
         return scheduleBlockRepository.findBetween(date, date);
+    }
+
+    private List<ScheduleException> exceptionsFor(LocalDate date) {
+        return scheduleExceptionRepository.findBetween(date, date);
     }
 
     private static boolean isBlocked(
@@ -291,10 +305,15 @@ public class AppointmentService {
         return false;
     }
 
-    private Consultorio chooseConsultorio(LocalDate date, LocalTime time, List<ScheduleBlock> blocks) {
+    private Consultorio chooseConsultorio(
+            LocalDate date,
+            LocalTime time,
+            List<ScheduleBlock> blocks,
+            List<ScheduleException> exceptions
+    ) {
         List<Consultorio> candidates = new ArrayList<>();
         for (Consultorio consultorio : Consultorio.values()) {
-            if (ClinicSchedule.offers(consultorio, date, time)
+            if (ClinicSchedule.slotsFor(consultorio, date, exceptions).contains(time)
                     && !isBlocked(blocks, consultorio, date, time)
                     && !appointmentRepository.existsSlot(date, time, consultorio)) {
                 candidates.add(consultorio);

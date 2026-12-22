@@ -10,7 +10,7 @@ public record PanelProperties(Jwt jwt, BootstrapAdmin bootstrapAdmin, RateLimit 
     public PanelProperties {
         jwt = jwt == null ? new Jwt(null, null, null) : jwt;
         bootstrapAdmin = bootstrapAdmin == null ? new BootstrapAdmin(null, null, null) : bootstrapAdmin;
-        rateLimit = rateLimit == null ? new RateLimit(null, null, null) : rateLimit;
+        rateLimit = rateLimit == null ? new RateLimit(null, null, null, null) : rateLimit;
         cors = cors == null ? new Cors(null) : cors;
     }
 
@@ -22,18 +22,20 @@ public record PanelProperties(Jwt jwt, BootstrapAdmin bootstrapAdmin, RateLimit 
     }
 
     /**
-     * Per client IP rate limits.
+     * Rate limits: per client IP, except patientLookup, which is per signed-in user.
      *
      * @param useForwardedFor take the client IP from the last X-Forwarded-For entry (set by the
      *                        Railway proxy). Disable when the app is not behind a proxy.
      * @param publicLookup    limit for /api/v1/public/**
      * @param login           limit for login attempts
+     * @param patientLookup   limit for the panel patient lookup, so documents cannot be enumerated
      */
-    public record RateLimit(Boolean useForwardedFor, Limit publicLookup, Limit login) {
+    public record RateLimit(Boolean useForwardedFor, Limit publicLookup, Limit login, Limit patientLookup) {
         public RateLimit {
             useForwardedFor = useForwardedFor == null ? Boolean.TRUE : useForwardedFor;
             publicLookup = publicLookup == null ? new Limit(20, null) : publicLookup.withDefault(20);
             login = login == null ? new Limit(10, null) : login.withDefault(10);
+            patientLookup = patientLookup == null ? new Limit(60, null) : patientLookup.withDefault(60);
         }
     }
 

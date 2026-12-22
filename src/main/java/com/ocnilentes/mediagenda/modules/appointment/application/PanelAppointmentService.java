@@ -9,8 +9,10 @@ import com.ocnilentes.mediagenda.modules.appointment.domain.model.PanelAppointme
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.PanelAppointmentRepository;
 import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleBlockRepository;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.ScheduleExceptionRepository;
 import com.ocnilentes.mediagenda.modules.patient.application.CedulaValidator;
 import com.ocnilentes.mediagenda.modules.patient.application.PatientNameValidator;
+import com.ocnilentes.mediagenda.modules.patient.application.PatientService;
 import com.ocnilentes.mediagenda.modules.patient.domain.exception.PatientException;
 import com.ocnilentes.mediagenda.modules.whatsapp.application.WhatsappPhoneNormalizer;
 import com.ocnilentes.mediagenda.shared.exception.ApiException;
@@ -42,6 +44,8 @@ public class PanelAppointmentService {
     private final AppointmentEventService eventService;
     private final AppointmentSheetSyncService sheetSyncService;
     private final ScheduleBlockRepository scheduleBlockRepository;
+    private final ScheduleExceptionRepository scheduleExceptionRepository;
+    private final PatientService patientService;
     private final Clock clock;
 
     @Autowired
@@ -50,7 +54,9 @@ public class PanelAppointmentService {
             AppointmentRepository appointmentRepository,
             AppointmentEventService eventService,
             AppointmentSheetSyncService sheetSyncService,
-            ScheduleBlockRepository scheduleBlockRepository
+            ScheduleBlockRepository scheduleBlockRepository,
+            ScheduleExceptionRepository scheduleExceptionRepository,
+            PatientService patientService
     ) {
         this(
                 panelRepository,
@@ -58,6 +64,8 @@ public class PanelAppointmentService {
                 eventService,
                 sheetSyncService,
                 scheduleBlockRepository,
+                scheduleExceptionRepository,
+                patientService,
                 Clock.system(CLINIC_ZONE)
         );
     }
@@ -68,6 +76,8 @@ public class PanelAppointmentService {
             AppointmentEventService eventService,
             AppointmentSheetSyncService sheetSyncService,
             ScheduleBlockRepository scheduleBlockRepository,
+            ScheduleExceptionRepository scheduleExceptionRepository,
+            PatientService patientService,
             Clock clock
     ) {
         this.panelRepository = panelRepository;
@@ -75,6 +85,8 @@ public class PanelAppointmentService {
         this.eventService = eventService;
         this.sheetSyncService = sheetSyncService;
         this.scheduleBlockRepository = scheduleBlockRepository;
+        this.scheduleExceptionRepository = scheduleExceptionRepository;
+        this.patientService = patientService;
         this.clock = clock;
     }
 
@@ -133,6 +145,7 @@ public class PanelAppointmentService {
                 null
         );
         PanelAppointment created = panelRepository.createManual(appointment, data.notes());
+        patientService.registerIfAbsent(data.cedula(), data.patientName(), data.phone());
         eventService.record(created.appointment(), AppointmentEventType.SCHEDULED, null);
         sheetSyncService.syncCreated(created.appointment());
         return created;
@@ -158,6 +171,7 @@ public class PanelAppointmentService {
                 data.notes(),
                 data.attendance()
         );
+        patientService.registerIfAbsent(data.cedula(), data.patientName(), data.phone());
         // UPSERT reescribe la fila completa en la hoja, incluida la asistencia.
         sheetSyncService.syncCreated(updated.appointment());
         return updated;
@@ -183,7 +197,8 @@ public class PanelAppointmentService {
         if (date.getDayOfWeek() == DayOfWeek.SUNDAY || appointmentRepository.findHolidays().contains(date)) {
             return false;
         }
-        if (!ClinicSchedule.offers(office, date, time)) {
+        if (!ClinicSchedule.slotsFor(office, date, scheduleExceptionRepository.findBetween(date, date))
+                .contains(time)) {
             return false;
         }
         return scheduleBlockRepository.findBetween(date, date).stream()

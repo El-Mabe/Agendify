@@ -111,8 +111,8 @@ class ReportControllerTest {
 
     @Test
     void attendanceCountsOnlyWhoAttended() throws Exception {
-        // Domingo lejano, para no mezclarse con las citas de otras pruebas.
-        LocalDate day = LocalDate.of(2031, 3, 2);
+        // Domingo de hace años, para no mezclarse con las citas de otras pruebas.
+        LocalDate day = LocalDate.of(2019, 3, 3);
         appointmentRepository.save(new Appointment("rc-yes", day, LocalTime.of(8, 0), Consultorio.A, "Ana Perez",
                 "1000000091", "573001112233", "ASISTIO", null, true));
         appointmentRepository.save(new Appointment("rc-no", day, LocalTime.of(8, 20), Consultorio.A, "Luis Gomez",
@@ -134,8 +134,8 @@ class ReportControllerTest {
                 .andExpect(jsonPath("$.patients[0].documentNumber").value("1000000091"));
         mockMvc.perform(get(ATTENDANCE).param("period", "YEAR").param("date", day.toString())
                         .header("Authorization", bearer("rc-admin")))
-                .andExpect(jsonPath("$.from").value("2031-01-01"))
-                .andExpect(jsonPath("$.buckets[2].from").value("2031-03-01"))
+                .andExpect(jsonPath("$.from").value("2019-01-01"))
+                .andExpect(jsonPath("$.buckets[2].from").value("2019-03-01"))
                 .andExpect(jsonPath("$.buckets[2].totals.attended").value(1))
                 .andExpect(jsonPath("$.hours[0].hour").value(8))
                 .andExpect(jsonPath("$.hours[0].attended").value(1))

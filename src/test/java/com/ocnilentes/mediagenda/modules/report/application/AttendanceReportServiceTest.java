@@ -74,6 +74,18 @@ class AttendanceReportServiceTest {
     }
 
     @Test
+    void cancellationsOfDaysThatHaveNotComeDoNotCountYet() {
+        addCancelled("today", TODAY, "1000000001");
+        addCancelled("tomorrow", TODAY.plusDays(1), "1000000002");
+        add("marked", TODAY.plusDays(2), "09:00", Consultorio.A, "CANCELO", false);
+
+        AttendanceReport report = service.report(Period.WEEK, TODAY);
+
+        assertEquals(1, report.totals().cancelled());
+        assertEquals(0, report.buckets().get(3).totals().cancelled());
+    }
+
+    @Test
     void anUnfinishedMonthIsComparedWithTheSameStretchOfThePreviousOne() {
         add("before", LocalDate.of(2026, 11, 2), "10:00", Consultorio.A, "ASISTIO", false);
         // Después de la misma hora y del mismo día: todavía no se compara.

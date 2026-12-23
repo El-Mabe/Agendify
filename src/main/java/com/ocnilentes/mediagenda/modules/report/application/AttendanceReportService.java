@@ -94,8 +94,10 @@ public class AttendanceReportService {
             entries.add(new Entry(item, outcome(item.appointment(), now)));
             seen.add(patientDay(item.appointment()));
         }
+        LocalDate today = now.toLocalDate();
         for (PanelAppointment item : appointmentRepository.findCancelledBetween(from, to)) {
-            if (seen.add(patientDay(item.appointment()))) {
+            // Las de días que no han llegado se cuentan cuando llegue su fecha, como las demás.
+            if (!item.appointment().date().isAfter(today) && seen.add(patientDay(item.appointment()))) {
                 entries.add(new Entry(item, Outcome.CANCELLED));
             }
         }
@@ -191,7 +193,7 @@ public class AttendanceReportService {
             return Outcome.ABSENT;
         }
         if (status == AttendanceStatus.CANCELO) {
-            return Outcome.CANCELLED;
+            return appointment.date().isAfter(now.toLocalDate()) ? Outcome.UPCOMING : Outcome.CANCELLED;
         }
         return LocalDateTime.of(appointment.date(), appointment.time()).isAfter(now)
                 ? Outcome.UPCOMING

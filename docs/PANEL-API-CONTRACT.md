@@ -503,17 +503,25 @@ Patients who attended (`attendance = ASISTIO`), computed on every request.
 
 - `period` (optional): `DAY` (default), `WEEK` (Monday to Saturday), `MONTH` or `YEAR`.
 - `date` (optional): any day inside the period; defaults to today.
-- `totals`: `officeA`, `officeB` and `additional` are parts of `attended`. `unresolved` counts appointments whose
+- `totals`: `officeA`, `officeB`, `additional` and `whatsapp` (booked through the bot) are parts of `attended`.
+  `absent` is `NO_ASISTIO`. `cancelled` counts cancelled appointments, except when the patient keeps another one
+  that same day (rescheduling is cancel + create). `unresolved` counts appointments whose
   time already passed without a final attendance (empty, `CONFIRMO` or `LLEGO`); they are not in `attended`.
 - `buckets`: one row per day (`WEEK`, `MONTH`) or per month (`YEAR`), including the empty ones; `[]` for `DAY`.
+- `previous`: `{ from, to, attended }` of the period before, or `null` for `DAY` and periods not started. While the
+  requested period is running, it only covers the same stretch (up to the same day and time).
+- `hours`: `[{ "hour": 8, "attended": 12 }]`, attended patients by hour of the appointment; `[]` for `DAY`.
 - `patients` and `unresolved` (lists): only for `DAY`; `[]` otherwise.
 - Unknown `period` or malformed `date` → `422 VALIDATION_ERROR`.
 
 ```json
 {
   "period": "DAY", "from": "2026-12-22", "to": "2026-12-22",
-  "totals": { "attended": 1, "officeA": 1, "officeB": 0, "additional": 0, "unresolved": 1 },
+  "totals": { "attended": 1, "officeA": 1, "officeB": 0, "additional": 0,
+              "whatsapp": 1, "absent": 0, "cancelled": 0, "unresolved": 1 },
+  "previous": null,
   "buckets": [],
+  "hours": [],
   "patients": [
     { "id": "5f0c...", "time": "08:20", "office": "A", "patientName": "Ana Perez",
       "documentNumber": "1000000001", "additional": false }

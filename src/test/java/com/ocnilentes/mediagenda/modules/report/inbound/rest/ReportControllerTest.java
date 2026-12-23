@@ -117,12 +117,18 @@ class ReportControllerTest {
                 "1000000091", "573001112233", "ASISTIO", null, true));
         appointmentRepository.save(new Appointment("rc-no", day, LocalTime.of(8, 20), Consultorio.A, "Luis Gomez",
                 "1000000092", "573001112234", "NO ASISTIO", null));
+        Appointment cancelled = appointmentRepository.save(new Appointment("rc-cancelled", day, LocalTime.of(8, 40),
+                Consultorio.A, "Sofia Ruiz", "1000000093", "573001112235", null, null));
+        appointmentRepository.delete(cancelled);
 
         mockMvc.perform(get(ATTENDANCE).param("period", "DAY").param("date", day.toString())
                         .header("Authorization", bearer("rc-admin")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totals.attended").value(1))
                 .andExpect(jsonPath("$.totals.additional").value(1))
+                .andExpect(jsonPath("$.totals.whatsapp").value(1))
+                .andExpect(jsonPath("$.totals.absent").value(1))
+                .andExpect(jsonPath("$.totals.cancelled").value(1))
                 .andExpect(jsonPath("$.patients.length()").value(1))
                 .andExpect(jsonPath("$.patients[0].time").value("08:00"))
                 .andExpect(jsonPath("$.patients[0].documentNumber").value("1000000091"));
@@ -131,6 +137,8 @@ class ReportControllerTest {
                 .andExpect(jsonPath("$.from").value("2031-01-01"))
                 .andExpect(jsonPath("$.buckets[2].from").value("2031-03-01"))
                 .andExpect(jsonPath("$.buckets[2].totals.attended").value(1))
+                .andExpect(jsonPath("$.hours[0].hour").value(8))
+                .andExpect(jsonPath("$.hours[0].attended").value(1))
                 .andExpect(jsonPath("$.patients").isEmpty());
 
         mockMvc.perform(get(ATTENDANCE).param("period", "DECADE").header("Authorization", bearer("rc-admin")))

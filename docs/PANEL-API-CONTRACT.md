@@ -504,7 +504,7 @@ Patients who attended (`attendance = ASISTIO`), computed on every request.
 - `period` (optional): `DAY` (default), `WEEK` (Monday to Saturday), `MONTH` or `YEAR`.
 - `date` (optional): any day inside the period; defaults to today.
 - `totals`: `officeA`, `officeB`, `additional` and `whatsapp` (booked through the bot) are parts of `attended`.
-  `absent` is `NO_ASISTIO`. `cancelled` counts cancelled appointments, except when the patient keeps another one
+  `absent` is `NO_ASISTIO`. `cancelled` counts cancelled appointments up to today, except when the patient keeps another one
   that same day (rescheduling is cancel + create). `unresolved` counts appointments whose
   time already passed without a final attendance (empty, `CONFIRMO` or `LLEGO`); they are not in `attended`.
 - `buckets`: one row per day (`WEEK`, `MONTH`) or per month (`YEAR`), including the empty ones; `[]` for `DAY`.

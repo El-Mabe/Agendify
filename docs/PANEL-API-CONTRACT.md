@@ -113,12 +113,14 @@ Appointment shape:
   "phone": "573001112233",
   "notes": "Control",
   "attendance": "LLEGO",
-  "origin": "MANUAL"
+  "origin": "MANUAL",
+  "additional": false
 }
 ```
 
 - `attendance`: `CONFIRMO | LLEGO | ASISTIO | NO_ASISTIO | CANCELO | null` (shared with Google Sheets, not translated).
 - `origin`: `BOT | SHEET | MANUAL`.
+- `additional`: `true` for an appointment booked on purpose outside the office hours of that day.
 - `phone` is returned normalized (`57` + 10 digits for Colombian mobiles).
 
 ### `GET /panel/appointments?from=YYYY-MM-DD&to=YYYY-MM-DD&office=A`
@@ -137,12 +139,19 @@ Roles: ADMIN, RECEPTIONIST. Today and future dates are allowed (only the WhatsAp
   "documentNumber": "1000000001", "phone": "3001112233", "notes": "", "attendance": null }
 ```
 
+Optional `additional: true` books outside the office hours of that day (before, after or at lunch), from 06:00 to
+20:40. Sundays, holidays and schedule blocks still apply. The bot never offers those times, only that slot is
+used, and it does not prevent changing or removing special hours. It is not copied to Google Sheets, and `PATCH`
+never changes it.
+
 `201` with the created appointment (`origin = MANUAL`). Errors:
 
 | Status | Code | When |
 |---|---|---|
 | 409 | `SLOT_TAKEN` | Date, time and office already booked |
 | 422 | `SLOT_UNAVAILABLE` | Lunch, Sunday, holiday, schedule block or outside office hours |
+| 422 | `NOT_ADDITIONAL` | `additional` inside the office hours: book it as a regular appointment |
+| 422 | `INVALID_ADDITIONAL_TIME` | `additional` outside 06:00-20:40 or not on a 20-minute slot |
 | 422 | `PAST_DATE` | Date before today |
 | 422 | `DUPLICATE_PATIENT_DAY` | Same document number already has an appointment that day |
 | 422 | `INVALID_PATIENT_NAME` | Empty, not letters/spaces, or longer than 40 characters |

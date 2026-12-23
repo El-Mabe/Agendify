@@ -2,6 +2,7 @@ package com.ocnilentes.mediagenda.modules.appointment.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -145,6 +146,41 @@ class PanelAppointmentServiceTest {
     }
 
     @Test
+    void additionalGoesOnlyOutsideTheHoursOfTheDay() {
+        for (LocalTime time : List.of(LocalTime.of(6, 0), LocalTime.of(12, 20), LocalTime.of(20, 40))) {
+            assertTrue(service.create(additional(TODAY, time)).appointment().additional());
+        }
+        assertAdditionalRejected("NOT_ADDITIONAL", TODAY, LocalTime.of(8, 20));
+        assertAdditionalRejected("INVALID_ADDITIONAL_TIME", TODAY, LocalTime.of(5, 40));
+        assertAdditionalRejected("INVALID_ADDITIONAL_TIME", TODAY, LocalTime.of(21, 0));
+        assertAdditionalRejected("INVALID_ADDITIONAL_TIME", TODAY, LocalTime.of(12, 10));
+
+        // Con un horario especial, lo que queda por fuera es distinto.
+        LocalDate day = TODAY.plusDays(1);
+        when(scheduleExceptionRepository.findBetween(day, day)).thenReturn(List.of(new ScheduleException(
+                "ex-1", day, Consultorio.A, LocalTime.of(7, 0), LocalTime.of(15, 0), null, null, null,
+                Instant.now(), null
+        )));
+        assertAdditionalRejected("NOT_ADDITIONAL", day, LocalTime.of(12, 20));
+        assertTrue(service.create(additional(day, LocalTime.of(15, 0))).appointment().additional());
+    }
+
+    @Test
+    void additionalRespectsSundaysHolidaysBlocksAndTakenSlots() {
+        assertAdditionalRejected("SLOT_UNAVAILABLE", LocalDate.of(2026, 12, 6), LocalTime.of(7, 0));
+        LocalDate day = TODAY.plusDays(1);
+        when(scheduleBlockRepository.findBetween(day, day)).thenReturn(List.of(new ScheduleBlock(
+                "b-1", day, null, null, Consultorio.A, "Vacaciones", Instant.now()
+        )));
+        assertAdditionalRejected("SLOT_UNAVAILABLE", day, LocalTime.of(18, 0));
+        when(appointmentRepository.findHolidays()).thenReturn(Set.of(TODAY.plusDays(6)));
+        assertAdditionalRejected("SLOT_UNAVAILABLE", TODAY.plusDays(6), LocalTime.of(18, 0));
+        when(appointmentRepository.existsSlot(TODAY, LocalTime.of(18, 0), Consultorio.A)).thenReturn(true);
+        assertAdditionalRejected("SLOT_TAKEN", TODAY, LocalTime.of(18, 0));
+        verify(panelRepository, never()).createManual(any(), any());
+    }
+
+    @Test
     void rejectsTakenSlotWithConflict() {
         when(appointmentRepository.existsSlot(TODAY, LocalTime.of(8, 20), Consultorio.A)).thenReturn(true);
 
@@ -231,7 +267,17 @@ class PanelAppointmentServiceTest {
 
     private static PanelAppointmentService.CreateCommand command(LocalDate date, LocalTime time, String attendance) {
         return new PanelAppointmentService.CreateCommand(
-                date, time, Consultorio.A, "Ana Perez", "1000000001", "300 111 2233", "", attendance
+                date, time, Consultorio.A, "Ana Perez", "1000000001", "300 111 2233", "", attendance, false
         );
+    }
+
+    private static PanelAppointmentService.CreateCommand additional(LocalDate date, LocalTime time) {
+        return new PanelAppointmentService.CreateCommand(
+                date, time, Consultorio.A, "Ana Perez", "1000000001", "300 111 2233", "", null, true
+        );
+    }
+
+    private void assertAdditionalRejected(String code, LocalDate date, LocalTime time) {
+        assertEquals(code, assertThrows(ApiException.class, () -> service.create(additional(date, time))).getCode());
     }
 }

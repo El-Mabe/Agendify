@@ -67,6 +67,9 @@ public class AppointmentJpaEntity {
     @Column(name = "origin", length = 20, nullable = false)
     private Origin origin = Origin.BOT;
 
+    @Column(name = "additional", nullable = false)
+    private boolean additional;
+
     @Column(name = "sheet_name", length = 100)
     private String sheetName;
 
@@ -99,6 +102,14 @@ public class AppointmentJpaEntity {
     @PreUpdate
     void onUpdate() {
         updatedAt = Instant.now();
+    }
+
+    public boolean isAdditional() {
+        return additional;
+    }
+
+    public void setAdditional(boolean additional) {
+        this.additional = additional;
     }
 
     public String getId() {

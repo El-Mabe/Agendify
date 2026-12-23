@@ -9,12 +9,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.ocnilentes.mediagenda.bootstrap.MediAgendaApplication;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.Appointment;
+import com.ocnilentes.mediagenda.modules.appointment.domain.model.Consultorio;
+import com.ocnilentes.mediagenda.modules.appointment.domain.port.AppointmentRepository;
 import com.ocnilentes.mediagenda.modules.auth.application.TokenService;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelRole;
 import com.ocnilentes.mediagenda.modules.auth.domain.model.PanelUser;
 import com.ocnilentes.mediagenda.modules.auth.domain.port.PanelUserRepository;
 import com.ocnilentes.mediagenda.modules.report.application.PayWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +35,7 @@ class ReportControllerTest {
 
     private static final String SELLERS = "/api/v1/panel/sellers";
     private static final String COMMISSIONS = "/api/v1/panel/reports/commissions";
+    private static final String ATTENDANCE = "/api/v1/panel/reports/attendance";
     private static final LocalDate TODAY = LocalDate.now(ZoneId.of("America/Bogota"));
     // Filtro JsonPath de la fila del vendedor de esta prueba (la base H2 se comparte con otras clases).
     private static final String ROW = "$.sellers[?(@.storageSlot == 'RC-1')]";
@@ -43,6 +48,9 @@ class ReportControllerTest {
 
     @Autowired
     private TokenService tokenService;
+
+    @Autowired
+    private AppointmentRepository appointmentRepository;
 
     @BeforeEach
     void seedUsers() {
@@ -99,6 +107,38 @@ class ReportControllerTest {
         mockMvc.perform(get(COMMISSIONS).param("rate", "0").header("Authorization", bearer("rc-admin")))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("INVALID_RATE"));
+    }
+
+    @Test
+    void attendanceCountsOnlyWhoAttended() throws Exception {
+        // Domingo lejano, para no mezclarse con las citas de otras pruebas.
+        LocalDate day = LocalDate.of(2031, 3, 2);
+        appointmentRepository.save(new Appointment("rc-yes", day, LocalTime.of(8, 0), Consultorio.A, "Ana Perez",
+                "1000000091", "573001112233", "ASISTIO", null, true));
+        appointmentRepository.save(new Appointment("rc-no", day, LocalTime.of(8, 20), Consultorio.A, "Luis Gomez",
+                "1000000092", "573001112234", "NO ASISTIO", null));
+
+        mockMvc.perform(get(ATTENDANCE).param("period", "DAY").param("date", day.toString())
+                        .header("Authorization", bearer("rc-admin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totals.attended").value(1))
+                .andExpect(jsonPath("$.totals.additional").value(1))
+                .andExpect(jsonPath("$.patients.length()").value(1))
+                .andExpect(jsonPath("$.patients[0].time").value("08:00"))
+                .andExpect(jsonPath("$.patients[0].documentNumber").value("1000000091"));
+        mockMvc.perform(get(ATTENDANCE).param("period", "YEAR").param("date", day.toString())
+                        .header("Authorization", bearer("rc-admin")))
+                .andExpect(jsonPath("$.from").value("2031-01-01"))
+                .andExpect(jsonPath("$.buckets[2].from").value("2031-03-01"))
+                .andExpect(jsonPath("$.buckets[2].totals.attended").value(1))
+                .andExpect(jsonPath("$.patients").isEmpty());
+
+        mockMvc.perform(get(ATTENDANCE).param("period", "DECADE").header("Authorization", bearer("rc-admin")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        mockMvc.perform(get(ATTENDANCE).header("Authorization", bearer("rc-doctor")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(ATTENDANCE)).andExpect(status().isUnauthorized());
     }
 
     @Test

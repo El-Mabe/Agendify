@@ -497,6 +497,36 @@ Weekly sales commission: `rate` percent of the sale `price` of every order **del
 `sellers` is ordered by name. `unassigned` has the same shape as a seller (with `sellerId`, `name` and
 `storageSlot` null), or is `null` when every order has a seller.
 
+### `GET /panel/reports/attendance?period=DAY&date=YYYY-MM-DD`
+
+Patients who attended (`attendance = ASISTIO`), computed on every request.
+
+- `period` (optional): `DAY` (default), `WEEK` (Monday to Saturday), `MONTH` or `YEAR`.
+- `date` (optional): any day inside the period; defaults to today.
+- `totals`: `officeA`, `officeB` and `additional` are parts of `attended`. `unresolved` counts appointments whose
+  time already passed without a final attendance (empty, `CONFIRMO` or `LLEGO`); they are not in `attended`.
+- `buckets`: one row per day (`WEEK`, `MONTH`) or per month (`YEAR`), including the empty ones; `[]` for `DAY`.
+- `patients` and `unresolved` (lists): only for `DAY`; `[]` otherwise.
+- Unknown `period` or malformed `date` → `422 VALIDATION_ERROR`.
+
+```json
+{
+  "period": "DAY", "from": "2026-12-22", "to": "2026-12-22",
+  "totals": { "attended": 1, "officeA": 1, "officeB": 0, "additional": 0, "unresolved": 1 },
+  "buckets": [],
+  "patients": [
+    { "id": "5f0c...", "time": "08:20", "office": "A", "patientName": "Ana Perez",
+      "documentNumber": "1000000001", "additional": false }
+  ],
+  "unresolved": [
+    { "id": "7a1b...", "time": "09:00", "office": "A", "patientName": "Luis Gomez",
+      "documentNumber": "1000000002", "additional": false }
+  ]
+}
+```
+
+A bucket is `{ "from": "2026-12-22", "totals": { ... } }`.
+
 ## Public order lookup
 
 ### `GET /public/orders/{orderNumber}`

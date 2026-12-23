@@ -44,15 +44,25 @@ public class AppointmentSheetSyncService {
         this.properties = properties;
     }
 
+    /** Los adicionales no se copian: la hoja no tiene fila para una hora fuera del horario. */
     public void syncCreated(Appointment appointment) {
+        if (appointment.additional()) {
+            return;
+        }
         enqueue(appointment.id(), AppointmentSheetSyncJpaEntity.Operation.UPSERT);
     }
 
     public void syncCancelled(Appointment appointment) {
+        if (appointment.additional()) {
+            return;
+        }
         enqueue(appointment.id(), AppointmentSheetSyncJpaEntity.Operation.DELETE);
     }
 
     public void syncAttendance(Appointment appointment) {
+        if (appointment.additional()) {
+            return;
+        }
         enqueue(appointment.id(), AppointmentSheetSyncJpaEntity.Operation.ATTENDANCE);
     }
 

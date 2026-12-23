@@ -110,6 +110,14 @@ class ScheduleExceptionServiceTest {
     }
 
     @Test
+    void additionalAppointmentsNeverPreventAChange() {
+        appointments.save(new Appointment("extra", WEDNESDAY, LocalTime.of(18, 0), Consultorio.A, "Paciente",
+                "1000000001", "573001112233", null, null, true));
+        String id = service.save(command(WEDNESDAY, null, T7, T15, T12, T13)).getFirst().id();
+        assertTrue(service.delete(id));
+    }
+
+    @Test
     void deleteFailsWhileAnAppointmentNeedsTheSpecialHours() {
         String id = service.save(command(WEDNESDAY, null, T7, T15, T12, T13)).getFirst().id();
         book("early", WEDNESDAY, T7, Consultorio.A);

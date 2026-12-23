@@ -183,9 +183,11 @@ public class ScheduleExceptionService {
                 .orElseGet(() -> UUID.randomUUID().toString());
     }
 
+    /** Citas que quedarían por fuera. Los adicionales no cuentan: ya están por fuera a propósito. */
     private List<Appointment> outside(Consultorio consultorio, LocalDate day, List<LocalTime> slots) {
         return appointmentRepository.findByDate(day).stream()
                 .filter(appointment -> appointment.consultorio() == consultorio)
+                .filter(appointment -> !appointment.additional())
                 .filter(appointment -> !slots.contains(appointment.time()))
                 .toList();
     }

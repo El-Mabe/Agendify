@@ -39,6 +39,10 @@ public class PanelAppointmentService {
     static final int MAX_NOTES_LENGTH = 500;
     private static final ZoneId CLINIC_ZONE = ZoneId.of("America/Bogota");
 
+    /** Los adicionales empiezan entre las 06:00 y las 20:40 (terminan a más tardar a las 21:00). */
+    private static final LocalTime ADDITIONAL_FROM = LocalTime.of(6, 0);
+    private static final LocalTime ADDITIONAL_UNTIL = LocalTime.of(21, 0);
+
     private final PanelAppointmentRepository panelRepository;
     private final AppointmentRepository appointmentRepository;
     private final AppointmentEventService eventService;
@@ -122,7 +126,9 @@ public class PanelAppointmentService {
         if (command.date().isBefore(LocalDate.now(clock))) {
             throw ApiException.unprocessable("PAST_DATE", "Appointments cannot be created in the past.");
         }
-        if (!isBookableSlot(command.date(), command.time(), command.office())) {
+        if (command.additional()) {
+            validateAdditional(command.date(), command.time(), command.office());
+        } else if (!isBookableSlot(command.date(), command.time(), command.office())) {
             throw ApiException.unprocessable(
                     "SLOT_UNAVAILABLE",
                     "That time slot is not available (lunch, Sunday, holiday, blocked or outside hours)."
@@ -142,7 +148,8 @@ public class PanelAppointmentService {
                 data.cedula(),
                 data.phone(),
                 data.attendance(),
-                null
+                null,
+                command.additional()
         );
         PanelAppointment created = panelRepository.createManual(appointment, data.notes());
         patientService.registerIfAbsent(data.cedula(), data.patientName(), data.phone());
@@ -194,11 +201,37 @@ public class PanelAppointmentService {
     }
 
     private boolean isBookableSlot(LocalDate date, LocalTime time, Consultorio office) {
-        if (date.getDayOfWeek() == DayOfWeek.SUNDAY || appointmentRepository.findHolidays().contains(date)) {
-            return false;
+        return isWorkingSlot(date, time, office) && isOpen(date, time, office);
+    }
+
+    /** Un adicional va por fuera del horario del día (antes, después o en el almuerzo), nunca en domingo o festivo. */
+    private void validateAdditional(LocalDate date, LocalTime time, Consultorio office) {
+        if (!ClinicSchedule.isSlotAligned(time)
+                || time.isBefore(ADDITIONAL_FROM)
+                || !time.isBefore(ADDITIONAL_UNTIL)) {
+            throw ApiException.unprocessable(
+                    "INVALID_ADDITIONAL_TIME",
+                    "Additional appointments go from 06:00 to 20:40, on the hour, :20 or :40."
+            );
         }
-        if (!ClinicSchedule.slotsFor(office, date, scheduleExceptionRepository.findBetween(date, date))
-                .contains(time)) {
+        if (!isOpen(date, time, office)) {
+            throw ApiException.unprocessable(
+                    "SLOT_UNAVAILABLE", "That time slot is not available (Sunday, holiday or blocked).");
+        }
+        if (isWorkingSlot(date, time, office)) {
+            throw ApiException.unprocessable(
+                    "NOT_ADDITIONAL", "That time is inside the office hours; book it as a regular appointment.");
+        }
+    }
+
+    private boolean isWorkingSlot(LocalDate date, LocalTime time, Consultorio office) {
+        return ClinicSchedule.slotsFor(office, date, scheduleExceptionRepository.findBetween(date, date))
+                .contains(time);
+    }
+
+    /** Ni domingo, ni festivo, ni bloqueado. */
+    private boolean isOpen(LocalDate date, LocalTime time, Consultorio office) {
+        if (date.getDayOfWeek() == DayOfWeek.SUNDAY || appointmentRepository.findHolidays().contains(date)) {
             return false;
         }
         return scheduleBlockRepository.findBetween(date, date).stream()
@@ -279,7 +312,8 @@ public class PanelAppointmentService {
             String cedula,
             String phone,
             String notes,
-            String attendance
+            String attendance,
+            boolean additional
     ) {
     }
 

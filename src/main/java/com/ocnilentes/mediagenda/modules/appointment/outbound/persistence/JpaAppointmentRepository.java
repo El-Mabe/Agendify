@@ -39,6 +39,7 @@ public class JpaAppointmentRepository implements AppointmentRepository {
                 .orElseGet(AppointmentJpaEntity::new);
         entity.setId(appointment.id());
         copyAppointment(entity, appointment);
+        entity.setAdditional(appointment.additional());
         entity.setStatus(ACTIVE);
         if (entity.getOrigin() == null) {
             entity.setOrigin(AppointmentJpaEntity.Origin.BOT);
@@ -217,7 +218,8 @@ public class JpaAppointmentRepository implements AppointmentRepository {
                 entity.getCedula(),
                 entity.getPhone(),
                 entity.getAsistencia(),
-                entity.getSheetRowNumber()
+                entity.getSheetRowNumber(),
+                entity.isAdditional()
         );
     }
 

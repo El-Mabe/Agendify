@@ -72,7 +72,8 @@ public class PanelAppointmentController {
                 request.documentNumber(),
                 request.phone(),
                 request.notes(),
-                request.attendance()
+                request.attendance(),
+                Boolean.TRUE.equals(request.additional())
         ));
         return AppointmentResponse.from(created);
     }
@@ -118,7 +119,8 @@ public class PanelAppointmentController {
             String documentNumber,
             String phone,
             String notes,
-            String attendance
+            String attendance,
+            Boolean additional
     ) {
     }
 
@@ -141,7 +143,8 @@ public class PanelAppointmentController {
             String phone,
             String notes,
             AttendanceStatus attendance,
-            AppointmentOrigin origin
+            AppointmentOrigin origin,
+            boolean additional
     ) {
         static AppointmentResponse from(PanelAppointment panelAppointment) {
             Appointment appointment = panelAppointment.appointment();
@@ -155,7 +158,8 @@ public class PanelAppointmentController {
                     appointment.phone(),
                     panelAppointment.notes(),
                     AttendanceStatus.parse(appointment.asistencia()).orElse(null),
-                    panelAppointment.origin()
+                    panelAppointment.origin(),
+                    appointment.additional()
             );
         }
     }

@@ -116,6 +116,37 @@ class PanelAppointmentControllerTest {
     }
 
     @Test
+    void additionalIsStoredAndStaysMarkedAfterAnUpdate() throws Exception {
+        LocalDate day = mondayInWeeks(17);
+        String json = """
+                {"date":"%s","time":"12:20","office":"A","patientName":"Ana Perez","documentNumber":"1000000081",
+                 "phone":"3001112233","notes":"","attendance":null%s}
+                """;
+        mockMvc.perform(post(BASE).header("Authorization", bearer("pa-receptionist"))
+                        .contentType(MediaType.APPLICATION_JSON).content(json.formatted(day, "")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("SLOT_UNAVAILABLE"));
+        String body = mockMvc.perform(post(BASE).header("Authorization", bearer("pa-receptionist"))
+                        .contentType(MediaType.APPLICATION_JSON).content(json.formatted(day, ",\"additional\":true")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.additional").value(true))
+                .andReturn().getResponse().getContentAsString();
+
+        mockMvc.perform(patch(BASE + "/" + JsonPath.read(body, "$.id"))
+                        .header("Authorization", bearer("pa-receptionist"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"patientName":"Ana Perez","documentNumber":"1000000081",
+                                 "phone":"3001112233","notes":"","attendance":"ASISTIO"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.additional").value(true));
+        create(day, "08:20", "A", "1000000082", "receptionist")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.additional").value(false));
+    }
+
+    @Test
     void takenSlotIsConflictAndDuplicatePatientIsUnprocessable() throws Exception {
         LocalDate day = mondayInWeeks(11);
         create(day, "09:00", "A", "1000000002", "receptionist").andExpect(status().isCreated());

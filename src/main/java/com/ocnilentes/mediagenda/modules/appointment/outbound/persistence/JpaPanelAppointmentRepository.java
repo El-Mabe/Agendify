@@ -32,6 +32,15 @@ public class JpaPanelAppointmentRepository implements PanelAppointmentRepository
     }
 
     @Override
+    public List<PanelAppointment> findCancelledBetween(LocalDate from, LocalDate to) {
+        return springData.findByDateBetweenAndStatusOrderByDateAscTimeAscConsultorioAsc(
+                from,
+                to,
+                AppointmentJpaEntity.Status.CANCELLED
+        ).stream().map(JpaPanelAppointmentRepository::toPanel).toList();
+    }
+
+    @Override
     public Optional<PanelAppointment> findActiveById(String id) {
         return springData.findByIdAndStatus(id, ACTIVE).map(JpaPanelAppointmentRepository::toPanel);
     }
@@ -57,6 +66,7 @@ public class JpaPanelAppointmentRepository implements PanelAppointmentRepository
         entity.setCedula(appointment.cedula());
         entity.setPhone(appointment.phone());
         entity.setAsistencia(appointment.asistencia());
+        entity.setAdditional(appointment.additional());
         entity.setNotes(notes);
         entity.setStatus(ACTIVE);
         entity.setOrigin(AppointmentJpaEntity.Origin.MANUAL);
@@ -110,7 +120,8 @@ public class JpaPanelAppointmentRepository implements PanelAppointmentRepository
                 entity.getCedula(),
                 entity.getPhone(),
                 entity.getAsistencia(),
-                entity.getSheetRowNumber()
+                entity.getSheetRowNumber(),
+                entity.isAdditional()
         );
         return new PanelAppointment(appointment, entity.getNotes(), toOrigin(entity.getOrigin()));
     }

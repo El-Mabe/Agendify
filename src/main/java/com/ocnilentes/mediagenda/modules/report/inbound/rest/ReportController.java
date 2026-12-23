@@ -1,5 +1,6 @@
 package com.ocnilentes.mediagenda.modules.report.inbound.rest;
 
+import com.ocnilentes.mediagenda.modules.report.application.AttendanceReportService;
 import com.ocnilentes.mediagenda.modules.report.application.CommissionReportService;
 import com.ocnilentes.mediagenda.shared.exception.PanelApi;
 import java.math.BigDecimal;
@@ -19,9 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReportController {
 
     private final CommissionReportService commissions;
+    private final AttendanceReportService attendance;
 
-    public ReportController(CommissionReportService commissions) {
+    public ReportController(CommissionReportService commissions, AttendanceReportService attendance) {
         this.commissions = commissions;
+        this.attendance = attendance;
     }
 
     /**
@@ -34,5 +37,14 @@ public class ReportController {
             @RequestParam(required = false) BigDecimal rate
     ) {
         return commissions.weekly(weekOf, rate);
+    }
+
+    /** Patients who attended in the day, week, month or year that contains {@code date}. */
+    @GetMapping("/attendance")
+    public AttendanceReportService.AttendanceReport attendance(
+            @RequestParam(required = false) AttendanceReportService.Period period,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
+    ) {
+        return attendance.report(period, date);
     }
 }

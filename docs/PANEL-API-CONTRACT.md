@@ -113,12 +113,14 @@ Appointment shape:
   "phone": "573001112233",
   "notes": "Control",
   "attendance": "LLEGO",
-  "origin": "MANUAL"
+  "origin": "MANUAL",
+  "additional": false
 }
 ```
 
 - `attendance`: `CONFIRMO | LLEGO | ASISTIO | NO_ASISTIO | CANCELO | null` (shared with Google Sheets, not translated).
 - `origin`: `BOT | SHEET | MANUAL`.
+- `additional`: `true` for an appointment booked on purpose outside the office hours of that day.
 - `phone` is returned normalized (`57` + 10 digits for Colombian mobiles).
 
 ### `GET /panel/appointments?from=YYYY-MM-DD&to=YYYY-MM-DD&office=A`
@@ -137,12 +139,19 @@ Roles: ADMIN, RECEPTIONIST. Today and future dates are allowed (only the WhatsAp
   "documentNumber": "1000000001", "phone": "3001112233", "notes": "", "attendance": null }
 ```
 
+Optional `additional: true` books outside the office hours of that day (before, after or at lunch), from 06:00 to
+20:40. Sundays, holidays and schedule blocks still apply. The bot never offers those times, only that slot is
+used, and it does not prevent changing or removing special hours. It is not copied to Google Sheets, and `PATCH`
+never changes it.
+
 `201` with the created appointment (`origin = MANUAL`). Errors:
 
 | Status | Code | When |
 |---|---|---|
 | 409 | `SLOT_TAKEN` | Date, time and office already booked |
 | 422 | `SLOT_UNAVAILABLE` | Lunch, Sunday, holiday, schedule block or outside office hours |
+| 422 | `NOT_ADDITIONAL` | `additional` inside the office hours: book it as a regular appointment |
+| 422 | `INVALID_ADDITIONAL_TIME` | `additional` outside 06:00-20:40 or not on a 20-minute slot |
 | 422 | `PAST_DATE` | Date before today |
 | 422 | `DUPLICATE_PATIENT_DAY` | Same document number already has an appointment that day |
 | 422 | `INVALID_PATIENT_NAME` | Empty, not letters/spaces, or longer than 40 characters |
@@ -487,6 +496,44 @@ Weekly sales commission: `rate` percent of the sale `price` of every order **del
 
 `sellers` is ordered by name. `unassigned` has the same shape as a seller (with `sellerId`, `name` and
 `storageSlot` null), or is `null` when every order has a seller.
+
+### `GET /panel/reports/attendance?period=DAY&date=YYYY-MM-DD`
+
+Patients who attended (`attendance = ASISTIO`), computed on every request.
+
+- `period` (optional): `DAY` (default), `WEEK` (Monday to Saturday), `MONTH` or `YEAR`.
+- `date` (optional): any day inside the period; defaults to today.
+- `totals`: `officeA`, `officeB`, `additional` and `whatsapp` (booked through the bot) are parts of `attended`.
+  `absent` is `NO_ASISTIO`. `cancelled` counts cancelled appointments, except when the patient keeps another one
+  that same day (rescheduling is cancel + create). `unresolved` counts appointments whose
+  time already passed without a final attendance (empty, `CONFIRMO` or `LLEGO`); they are not in `attended`.
+- `buckets`: one row per day (`WEEK`, `MONTH`) or per month (`YEAR`), including the empty ones; `[]` for `DAY`.
+- `previous`: `{ from, to, attended }` of the period before, or `null` for `DAY` and periods not started. While the
+  requested period is running, it only covers the same stretch (up to the same day and time).
+- `hours`: `[{ "hour": 8, "attended": 12 }]`, attended patients by hour of the appointment; `[]` for `DAY`.
+- `patients` and `unresolved` (lists): only for `DAY`; `[]` otherwise.
+- Unknown `period` or malformed `date` → `422 VALIDATION_ERROR`.
+
+```json
+{
+  "period": "DAY", "from": "2026-12-22", "to": "2026-12-22",
+  "totals": { "attended": 1, "officeA": 1, "officeB": 0, "additional": 0,
+              "whatsapp": 1, "absent": 0, "cancelled": 0, "unresolved": 1 },
+  "previous": null,
+  "buckets": [],
+  "hours": [],
+  "patients": [
+    { "id": "5f0c...", "time": "08:20", "office": "A", "patientName": "Ana Perez",
+      "documentNumber": "1000000001", "additional": false }
+  ],
+  "unresolved": [
+    { "id": "7a1b...", "time": "09:00", "office": "A", "patientName": "Luis Gomez",
+      "documentNumber": "1000000002", "additional": false }
+  ]
+}
+```
+
+A bucket is `{ "from": "2026-12-22", "totals": { ... } }`.
 
 ## Public order lookup
 
